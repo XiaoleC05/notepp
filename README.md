@@ -25,7 +25,7 @@ note++ 是一本只放在本机的悬浮笔记：写、找、离线听写、导�
 | 顶部标题输入框 | 单击输入或修改标题；按 Enter 跳到正文。清空标题后，题目自动取正文里第一行有内容的文字。 |
 | 右下角复制图标 | 把当前笔记的 Markdown 原稿正文复制到剪贴板（不含文件元数据）。图标短暂变成对勾。 |
 | 顶栏空白处右键 / 托盘右键 | 显示或隐藏、固定在最上层、导出当前笔记、退出。 |
-| 桌面或文件夹空白处右键 | “打开 note++”。Windows 11 默认新菜单把它放在“显示更多选项”里；启用经典完整右键菜单后直接显示在第一层。见“桌面右键入口”。 |
+| 桌面或文件夹空白处右键 | 部署可选右键集成后，Windows 11 新版主菜单第一层直接显示带图标的“打开 note++”；点击启动或唤出 note++ 窗口。见“桌面右键入口”。 |
 | 托盘图标左键 | 显示或隐藏窗口。 |
 | 关闭窗口或托盘退出 | 先保存再退出。隐藏到托盘不退出进程，并会结束正在进行的听写。 |
 
@@ -76,11 +76,11 @@ PDF 与 DOCX 只负责导出，不是可继续编辑的主文件。内部始终�
 
 ## 桌面右键入口
 
-`context-menu/` 是一个可选的原生 Windows 右键集成，包含 `IExplorerCommand` COM DLL 源码与安装脚本，在桌面空白处及文件夹空白处的右键菜单加入“打开 note++”。
+`context-menu/` 是一个可选的原生 Windows 11 右键集成，用稀疏 MSIX 为未打包的 note++ 提供包身份，并注册实现 `IExplorerCommand` 的 COM DLL。部署后，**桌面空白处和文件夹空白处的新版右键主菜单第一层都直接出现带图标的“打开 note++”**，无需“显示更多选项”，也不再依赖经典完整右键菜单。
 
-- Windows 11 默认的新版右键菜单只允许打包应用注册 `IExplorerCommand`，而官方清单的 `desktop5:ItemType` 不接受 `DesktopBackground`；因此未打包的命令会出现在 **显示更多选项** 里。
-- 如果希望它直接显示在第一层，可以启用 Windows 的经典完整右键菜单（`HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32` 空默认值）。这是全系统外观变化，需要重启资源管理器；`context-menu/install.ps1 -ClassicMenu` 会一并设置。
-- 需要 64 位 MinGW-w64 的 `g++.exe`；安装与卸载步骤见 [context-menu/README.md](context-menu/README.md)。当前安装包没有自动部署这个可选组件。
+- 安装脚本会编译原生 DLL、生成并签名稀疏 MSIX，并把 `NotePPContextMenu.dll` 与图标放到 `$InstallDir`，由打包 COM 代理在右键时调用。点击调用已安装的 `notepp.exe`；已有实例由 note++ 单实例机制唤出。
+- 需要 Windows 11 x64、PowerShell 7、64 位 MinGW-w64（`g++.exe` 与 `windres.exe`）及 Windows SDK Build Tools（`makeappx.exe`、`signtool.exe`）。首次侧载需用管理员 PowerShell 把脚本生成的公开开发证书导入 `LocalMachine\TrustedPeople`（只需一次，不导入 Root）；之后每用户安装与更新无需管理员。自签名证书只适合本机开发，正式发布需换受信任 CA 证书。
+- 安装脚本传入 `-RestoreWindows11Menu` 时清理旧的经典右键菜单覆盖；默认重启资源管理器以加载新注册（会关闭已打开的 Explorer 窗口，可加 `-NoExplorerRestart` 跳过）。卸载会移除包、旧注册与复制到安装目录的 DLL/图标。命令、权限、卸载与验收细节见 [context-menu/README.md](context-menu/README.md)。当前 NSIS 安装包没有自动部署这个可选组件。
 
 ## 离线语音
 

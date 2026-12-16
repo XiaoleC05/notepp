@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Package identity for the packaged COM surrogate. The installer regenerates
+     this from the signing certificate so the embedded publisher cannot drift. -->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <assemblyIdentity version="1.0.0.0" name="notepp.ContextMenu" type="win32" />
+  <msix xmlns="urn:schemas-microsoft-com:msix.v1"
+        publisher="__PUBLISHER__"
+        packageName="notepp.ContextMenu"
+        applicationId="NotePPContext" />
+</assembly>
