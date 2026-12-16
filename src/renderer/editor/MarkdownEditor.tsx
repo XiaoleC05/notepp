@@ -28,6 +28,11 @@ interface MarkdownEditorProps {
   autoFocus?: boolean;
 }
 
+// 极矮窗口预留最大 H1 光标高度。
+const MIN_CENTER_INSET = 22;
+// 多击选词期间不能先滚动，否则后续点击会落到别的行。
+const POINTER_CENTER_DELAY_MS = 600;
+
 const noteTheme = EditorView.theme(
   {
     '&': {
@@ -43,6 +48,7 @@ const noteTheme = EditorView.theme(
       overflowY: 'auto',
       overflowX: 'hidden',
       scrollbarWidth: 'none',
+      overflowAnchor: 'none',
       overscrollBehavior: 'contain',
     },
     '.cm-scroller::-webkit-scrollbar': { display: 'none' },
@@ -50,7 +56,7 @@ const noteTheme = EditorView.theme(
       maxWidth: '560px',
       width: '100%',
       margin: '0 auto',
-      padding: '12px 34px 26px',
+      padding: 'var(--editor-pad-top, 12px) 34px var(--editor-pad-bottom, 76px)',
       minHeight: '100%',
       caretColor: 'var(--accent)',
       fontVariantLigatures: 'none',
@@ -153,7 +159,95 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
     );
 
     useEffect(() => {
-      if (!hostRef.current) return;
+      const host = hostRef.current;
+      if (!host) return;
+
+      let mode: 'editing' | 'browsing' = 'browsing';
+      let pointerSelecting = false;
+      let touchScrolling = false;
+      let pointerEndTimer: number | undefined;
+      let pendingWheelDelta = 0;
+      let wheelFrame: number | undefined;
+      let recenterFrame: number | undefined;
+
+      const syncCenterPadding = (view: EditorView): number => {
+        const scroller = view.scrollDOM;
+        const height = scroller.clientHeight;
+        if (height <= 0) return 0;
+        const windowCenter = window.innerHeight / 2 - scroller.getBoundingClientRect().top;
+        const target = Math.min(height, Math.max(MIN_CENTER_INSET, windowCenter));
+        host.style.setProperty('--editor-pad-top', `${target}px`);
+        host.style.setProperty('--editor-pad-bottom', `${height - target}px`);
+        return target;
+      };
+
+      const alignCaret = (view: EditorView, head: number, target: number): boolean => {
+        const scroller = view.scrollDOM;
+        const coords = view.coordsAtPos(head, 1);
+        if (!coords) return false;
+        const desired = scroller.getBoundingClientRect().top + target;
+        const current = (coords.top + coords.bottom) / 2;
+        scroller.scrollTop += current - desired;
+        return true;
+      };
+
+      const centerCaret = (view: EditorView, target: number): void => {
+        const { head } = view.state.selection.main;
+        if (alignCaret(view, head, target)) return;
+        const lineHeight = view.lineBlockAt(head).height;
+        view.dispatch({
+          effects: EditorView.scrollIntoView(head, {
+            y: 'start',
+            yMargin: Math.max(0, target - lineHeight / 2),
+          }),
+        });
+        alignCaret(view, head, target);
+      };
+
+      const scheduleRecenter = (view: EditorView): void => {
+        if (recenterFrame !== undefined) cancelAnimationFrame(recenterFrame);
+        view.requestMeasure();
+        recenterFrame = requestAnimationFrame(() => {
+          recenterFrame = requestAnimationFrame(() => {
+            recenterFrame = undefined;
+            if (mode !== 'editing') return;
+            const target = syncCenterPadding(view);
+            if (target > 0) centerCaret(view, target);
+          });
+        });
+      };
+
+      const cancelPointerCenter = (): void => {
+        if (pointerEndTimer === undefined) return;
+        window.clearTimeout(pointerEndTimer);
+        pointerEndTimer = undefined;
+      };
+
+      const enterEditing = (view: EditorView): void => {
+        cancelPointerCenter();
+        mode = 'editing';
+        host.dataset.scrollMode = mode;
+        const target = syncCenterPadding(view);
+        if (target > 0) {
+          centerCaret(view, target);
+          scheduleRecenter(view);
+        }
+      };
+
+      const enterBrowsing = (view: EditorView): void => {
+        if (mode === 'browsing') return;
+        const content = view.contentDOM;
+        const scroller = view.scrollDOM;
+        const before = parseFloat(getComputedStyle(content).paddingTop) || 0;
+        const scrollTop = scroller.scrollTop;
+        mode = 'browsing';
+        host.dataset.scrollMode = mode;
+        host.style.removeProperty('--editor-pad-top');
+        host.style.removeProperty('--editor-pad-bottom');
+        const after = parseFloat(getComputedStyle(content).paddingTop) || 0;
+        scroller.scrollTop = Math.max(0, scrollTop - before + after);
+      };
+
       const state = EditorState.create({
         doc: initialDoc,
         extensions: [
@@ -169,22 +263,131 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           ...liveMarkdownExtensions,
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
+            if (!update.docChanged && !update.selectionSet) return;
+            if (!update.view.hasFocus || pointerSelecting) return;
+            if (
+              update.transactions.length > 0 &&
+              update.transactions.every((tr) => tr.isUserEvent('select.pointer'))
+            ) {
+              return;
+            }
+            enterEditing(update.view);
           }),
         ],
       });
-      const view = new EditorView({ state, parent: hostRef.current });
+      const view = new EditorView({ state, parent: host });
       viewRef.current = view;
+
+      const onFocus = (): void => {
+        if (!pointerSelecting && !touchScrolling) enterEditing(view);
+      };
+      const onBlur = (): void => {
+        cancelPointerCenter();
+        enterBrowsing(view);
+      };
+      const flushWheel = (): void => {
+        wheelFrame = undefined;
+        const delta = pendingWheelDelta;
+        pendingWheelDelta = 0;
+        if (delta !== 0) view.scrollDOM.scrollTop += delta;
+      };
+      const onWheel = (event: WheelEvent): void => {
+        cancelPointerCenter();
+        if (event.deltaY === 0) return;
+        if (mode !== 'editing' && wheelFrame === undefined) return;
+        event.preventDefault();
+        const unit =
+          event.deltaMode === 1
+            ? view.defaultLineHeight
+            : event.deltaMode === 2
+              ? view.scrollDOM.clientHeight
+              : 1;
+        pendingWheelDelta += event.deltaY * unit;
+        if (mode === 'editing') {
+          enterBrowsing(view);
+          view.requestMeasure();
+        }
+        if (wheelFrame === undefined) {
+          wheelFrame = requestAnimationFrame(() => {
+            wheelFrame = requestAnimationFrame(flushWheel);
+          });
+        }
+      };
+      const onPointerDown = (event: PointerEvent): void => {
+        if (event.button !== 0) return;
+        pointerSelecting = true;
+        touchScrolling = false;
+        cancelPointerCenter();
+      };
+      const onPointerUp = (): void => {
+        if (!pointerSelecting) return;
+        pointerSelecting = false;
+        if (touchScrolling) {
+          touchScrolling = false;
+          return;
+        }
+        cancelPointerCenter();
+        pointerEndTimer = window.setTimeout(() => {
+          pointerEndTimer = undefined;
+          if (view.hasFocus && !pointerSelecting && !touchScrolling) enterEditing(view);
+        }, POINTER_CENTER_DELAY_MS);
+      };
+      const onPointerCancel = (): void => {
+        pointerSelecting = false;
+        touchScrolling = false;
+      };
+      const onTouchStart = (): void => {
+        touchScrolling = false;
+      };
+      const onTouchMove = (): void => {
+        if (touchScrolling) return;
+        touchScrolling = true;
+        enterBrowsing(view);
+      };
+
+      view.contentDOM.addEventListener('focus', onFocus);
+      view.contentDOM.addEventListener('blur', onBlur);
+      view.scrollDOM.addEventListener('wheel', onWheel, { passive: false });
+      view.scrollDOM.addEventListener('touchstart', onTouchStart, { passive: true });
+      view.scrollDOM.addEventListener('touchmove', onTouchMove, { passive: true });
+      view.scrollDOM.addEventListener('pointerdown', onPointerDown);
+      window.addEventListener('pointerup', onPointerUp, true);
+      window.addEventListener('pointercancel', onPointerCancel, true);
+
+      const resizeObserver = new ResizeObserver(() => {
+        if (mode !== 'editing') return;
+        const target = syncCenterPadding(view);
+        if (target > 0) {
+          centerCaret(view, target);
+          scheduleRecenter(view);
+        }
+      });
+      resizeObserver.observe(view.scrollDOM);
+
       const end = view.state.doc.length;
-      if (end > 0) {
-        view.dispatch({ selection: { anchor: end }, scrollIntoView: true });
+      if (end > 0) view.dispatch({ selection: { anchor: end } });
+      if (autoFocus) {
+        view.focus();
+        if (host.dataset.scrollMode !== 'editing') enterEditing(view);
       }
-      if (autoFocus) view.focus();
       return () => {
+        resizeObserver.disconnect();
+        if (pointerEndTimer !== undefined) window.clearTimeout(pointerEndTimer);
+        if (wheelFrame !== undefined) window.cancelAnimationFrame(wheelFrame);
+        if (recenterFrame !== undefined) window.cancelAnimationFrame(recenterFrame);
+        view.contentDOM.removeEventListener('focus', onFocus);
+        view.contentDOM.removeEventListener('blur', onBlur);
+        view.scrollDOM.removeEventListener('wheel', onWheel);
+        view.scrollDOM.removeEventListener('touchstart', onTouchStart);
+        view.scrollDOM.removeEventListener('touchmove', onTouchMove);
+        view.scrollDOM.removeEventListener('pointerdown', onPointerDown);
+        window.removeEventListener('pointerup', onPointerUp, true);
+        window.removeEventListener('pointercancel', onPointerCancel, true);
         view.destroy();
         viewRef.current = null;
       };
     }, []);
 
-    return <div className="editor-host" ref={hostRef} />;
+    return <div className="editor-host" data-scroll-mode="browsing" ref={hostRef} />;
   },
 );

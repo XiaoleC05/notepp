@@ -65,6 +65,63 @@ function parseNoteFile(raw) {
   }
   return { fields, body: match[2].replace(/^\n/, '') };
 }
+async function readEditorState(targetPage) {
+  return targetPage.evaluate(() => {
+    const round = (value) => Math.round(value * 10) / 10;
+    const rect = (el) => {
+      const r = el.getBoundingClientRect();
+      return { top: round(r.top), bottom: round(r.bottom), left: round(r.left), right: round(r.right), height: round(r.height), width: round(r.width) };
+    };
+    const workspace = document.querySelector('.workspace');
+    const scroller = document.querySelector('.cm-scroller');
+    const content = document.querySelector('.cm-content');
+    const style = getComputedStyle(content);
+    const scrollerBox = rect(scroller);
+    const selection = window.getSelection();
+    const range = selection && selection.rangeCount ? selection.getRangeAt(0) : null;
+    const caret = range ? range.getBoundingClientRect() : null;
+    const focusNode = selection?.focusNode;
+    const focusElement = focusNode ? (focusNode.nodeType === 1 ? focusNode : focusNode.parentElement) : null;
+    const focusLine = focusElement?.closest?.('.cm-line') ?? null;
+    const caretCenter =
+      caret && caret.height > 0
+        ? (caret.top + caret.bottom) / 2
+        : focusLine
+          ? (focusLine.getBoundingClientRect().top + focusLine.getBoundingClientRect().bottom) / 2
+          : null;
+    const lines = [...document.querySelectorAll('.cm-line')].map((el) => ({ text: el.textContent ?? '', ...rect(el) }));
+    const controls = [...document.querySelectorAll('.bottom-dock button')].map(rect);
+    return {
+      mode: document.querySelector('.editor-host')?.dataset.scrollMode,
+      innerWidth,
+      innerHeight,
+      workspace: rect(workspace),
+      viewport: rect(document.querySelector('.editor-viewport')),
+      scroller: scrollerBox,
+      contentLeft: round(content.getBoundingClientRect().left),
+      contentRight: round(content.getBoundingClientRect().right),
+      scrollTop: scroller.scrollTop,
+      scrollHeight: scroller.scrollHeight,
+      clientHeight: scroller.clientHeight,
+      paddingTop: style.paddingTop,
+      paddingBottom: style.paddingBottom,
+      caretCenter: caretCenter === null ? null : round(caretCenter),
+      caretRect: caret ? { top: round(caret.top), bottom: round(caret.bottom), height: round(caret.height), width: round(caret.width) } : null,
+      activeClass: document.activeElement?.className ?? null,
+      focusLineRect: focusLine ? rect(focusLine) : null,
+      lines,
+      lastLine: lines.at(-1),
+      controls,
+      controlsTop: Math.min(...controls.map((control) => control.top)),
+    };
+  });
+}
+async function wheelEditor(targetPage, deltaY) {
+  const box = await targetPage.locator('.cm-scroller').boundingBox();
+  await targetPage.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await targetPage.mouse.wheel(0, deltaY);
+  await targetPage.waitForTimeout(450);
+}
 
 const now = new Date();
 const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 21, 5, 0);
@@ -141,6 +198,8 @@ try {
     '',
     '这是 `voice first` 与 offline model 混合的句子。' + '记录今天的小发现，让文字安静地留下来。'.repeat(9),
     '',
+    ...Array.from({ length: 40 }, (_, index) => `第${pad(index + 1)}段：把今天的小发现写下来，让文字安静留下。`),
+    '',
     '最后留下一个只属于正文的搜索词：远山回声。',
   ].join('\n');
   await page.locator('.cm-content').click();
@@ -159,51 +218,148 @@ try {
   assert.match(savedFile.fields.updatedAt, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}[+-]\d{2}:\d{2}$/);
   check('first content creates Markdown with creation and update times', path.basename(todayPath));
 
-  // Layout: top half is the only scrolling text viewport; lower half is untouched.
-  const layout = await page.evaluate(() => {
-    const topbar = document.querySelector('.topbar').getBoundingClientRect();
-    const workspace = document.querySelector('.workspace').getBoundingClientRect();
-    const viewport = document.querySelector('.editor-viewport').getBoundingClientRect();
-    const scroller = document.querySelector('.cm-scroller');
-    const content = document.querySelector('.cm-content').getBoundingClientRect();
-    const copy = document.querySelector('.copy-button').getBoundingClientRect();
-    const mic = document.querySelector('.mic-control').getBoundingClientRect();
-    const plus = document.querySelector('button[aria-label="新建笔记"]').getBoundingClientRect();
-    return {
-      topbarBottom: topbar.bottom,
-      workspaceTop: workspace.top,
-      workspaceHeight: workspace.height,
-      workspaceBottom: workspace.bottom,
-      viewportTop: viewport.top,
-      viewportBottom: viewport.bottom,
-      viewportHeight: viewport.height,
-      scrollerScrollHeight: scroller.scrollHeight,
-      scrollerClientHeight: scroller.clientHeight,
-      contentLeft: content.left,
-      contentRight: content.right,
-      contentWidth: content.width,
-      innerWidth,
-      copy: { top: copy.top, bottom: copy.bottom, right: copy.right, width: copy.width },
-      mic: { bottom: mic.bottom, left: mic.left },
-      plus: { bottom: plus.bottom, left: plus.left },
-    };
-  });
-  assert.ok(Math.abs(layout.viewportTop - layout.workspaceTop) <= 1);
-  assert.ok(Math.abs(layout.viewportHeight - layout.workspaceHeight / 2) <= 1);
-  assert.ok(Math.abs(layout.viewportBottom - (layout.workspaceTop + layout.workspaceHeight / 2)) <= 1);
-  assert.ok(layout.scrollerScrollHeight > layout.scrollerClientHeight, 'long note scrolls inside the upper half');
-  assert.ok(layout.viewportBottom < layout.mic.bottom && layout.viewportBottom < layout.copy.bottom);
-  assert.ok(layout.copy.right < layout.innerWidth && layout.copy.top > layout.workspaceBottom - 80);
-  assert.ok(layout.plus.left < 60 && layout.copy.right > layout.innerWidth - 60);
-  const contentCenter = (layout.contentLeft + layout.contentRight) / 2;
-  assert.ok(Math.abs(contentCenter - layout.innerWidth / 2) <= 2, 'editor column is horizontally centred');
-  await page.evaluate(() => {
-    const scroller = document.querySelector('.cm-scroller');
-    if (scroller) scroller.scrollTop = 0;
-  });
-  await page.waitForTimeout(250);
+  // Typing anchors the caret to the window midpoint; the editor itself spans the workspace.
+  const visibleLines = (state) =>
+    state.lines.filter((line) => line.height > 0 && line.top >= state.scroller.top - 0.5 && line.bottom <= state.scroller.bottom + 0.5);
+  const assertEditorFills = (state) => {
+    assert.ok(Math.abs(state.viewport.top - state.workspace.top) <= 1, 'viewport starts at workspace top');
+    assert.ok(Math.abs(state.viewport.height - state.workspace.height) <= 1, `viewport=${state.viewport.height} workspace=${state.workspace.height}`);
+    assert.ok(Math.abs(state.viewport.bottom - state.workspace.bottom) <= 1, 'viewport reaches workspace bottom');
+    assert.ok(Math.abs(state.scroller.bottom - state.workspace.bottom) <= 1, 'scroller reaches workspace bottom');
+  };
+  let editor = await readEditorState(page);
+  let midpoint = editor.innerHeight / 2;
+  let halfBoundary = editor.workspace.top + editor.workspace.height / 2;
+  assert.equal(editor.mode, 'editing');
+  assertEditorFills(editor);
+  assert.ok(editor.scrollHeight > editor.clientHeight, 'long note is scrollable');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `typed caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  assert.ok(Math.abs((editor.contentLeft + editor.contentRight) / 2 - editor.innerWidth / 2) <= 2, 'reading column stays horizontally centred');
+  assert.ok(editor.controlsTop > halfBoundary, 'bottom controls remain in the lower half');
   await page.screenshot({ path: path.join(uiDir, 'writing.png') });
-  check('centred writing column, fixed upper-half viewport, blank lower half', `viewport=${layout.viewportHeight}px scroll=${layout.scrollerScrollHeight}/${layout.scrollerClientHeight}`);
+  await page.keyboard.press('Control+Home');
+  await page.waitForTimeout(250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `first-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  assert.ok(visibleLines(editor).filter((line) => line.top >= halfBoundary).length >= 2, 'typing view uses the lower half for following lines');
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `arrow-moved caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `last-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  check('typing keeps the caret at the window midpoint on first, moved and last lines', `caret=${editor.caretCenter} window=${midpoint} viewport=${editor.viewport.height}/${editor.workspace.height}`);
+
+  // Scrolling switches to full-workspace reading; upward and downward wheel input both work.
+  await wheelEditor(page, -400);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  assertEditorFills(editor);
+  let readingMax = editor.scrollHeight - editor.clientHeight;
+  assert.ok(editor.scrollTop > 0 && editor.scrollTop < readingMax - 150, `upward wheel moved scrollTop=${editor.scrollTop} max=${readingMax}`);
+  let full = visibleLines(editor);
+  let lowerFull = full.filter((line) => line.top >= halfBoundary);
+  assert.ok(full.length >= 4 && lowerFull.length >= 2, `reading after upward wheel shows ${full.length} full lines, ${lowerFull.length} in lower half`);
+  await page.screenshot({ path: path.join(uiDir, 'reading.png') });
+  await wheelEditor(page, 12000);
+  editor = await readEditorState(page);
+  readingMax = editor.scrollHeight - editor.clientHeight;
+  assert.equal(editor.mode, 'browsing');
+  assert.ok(Math.abs(editor.scrollTop - readingMax) <= 1, `wheel reached bottom scrollTop=${editor.scrollTop} max=${readingMax}`);
+  assert.match(editor.lastLine.text, /远山回声/);
+  assert.ok(editor.lastLine.height > 0 && editor.lastLine.top >= editor.scroller.top && editor.lastLine.bottom <= editor.scroller.bottom, `last line fully inside scroller: ${JSON.stringify(editor.lastLine)}`);
+  assert.ok(editor.lastLine.bottom <= editor.controlsTop - 12, `last line bottom=${editor.lastLine.bottom} clears controls top=${editor.controlsTop}`);
+  full = visibleLines(editor);
+  assert.ok(full.filter((line) => line.top >= halfBoundary).length >= 2, 'bottom reading view paints complete lines below the old half-screen boundary');
+  await page.screenshot({ path: path.join(uiDir, 'reading-bottom.png') });
+  await wheelEditor(page, -12000);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  assert.ok(editor.scrollTop <= 0.5, `wheel returned to top scrollTop=${editor.scrollTop}`);
+  assert.match(editor.lines[0].text, /周二的记录/);
+  assert.ok(editor.lines[0].top >= editor.scroller.top && editor.lines[0].bottom <= editor.scroller.bottom, 'first line fully visible at top');
+  full = visibleLines(editor);
+  assert.ok(full.some((line) => line.top >= halfBoundary), 'top reading view also uses the lower half');
+  await wheelEditor(page, 500);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  assert.ok(Math.abs(editor.scrollTop - 500) <= 5, `downward wheel scrolls reading text: scrollTop=${editor.scrollTop}`);
+  assert.ok(visibleLines(editor).some((line) => line.top >= halfBoundary), 'downward reading paints complete lines in lower half');
+  check('wheel browsing scrolls the full window up and down without half-line clipping', `top=${editor.scroller.top} bottom=${editor.scroller.bottom} lines=${visibleLines(editor).length}`);
+
+  // Clicking a visible lower-half line returns to centered typing; subsequent keyboard movement stays centered.
+  const clickLine = visibleLines(editor).find((line) => line.text.length > 8 && line.top >= halfBoundary + 8 && line.bottom <= editor.scroller.bottom - 8);
+  assert.ok(clickLine, 'a complete lower-half line is available to click');
+  await page.mouse.click(clickLine.left + 80, (clickLine.top + clickLine.bottom) / 2);
+  await page.waitForTimeout(700);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `clicked caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  await page.keyboard.press('ArrowDown');
+  await page.waitForTimeout(250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `typing again caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  check('clicking a reading line resumes typing with the caret locked to the midpoint', `caret=${editor.caretCenter}`);
+
+  // Double-click selects a word in place; recentering waits until the multi-click gesture is over.
+  await wheelEditor(page, 12000);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  const wordPoint = await page.evaluate(() => {
+    const line = [...document.querySelectorAll('.cm-line')].find((element) => element.textContent?.includes('远山回声'));
+    if (!line) return null;
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const index = node.data.indexOf('远山回声');
+      if (index < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 4);
+      const rect = range.getBoundingClientRect();
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+    }
+    return null;
+  });
+  assert.ok(wordPoint, 'the unique final-line word is rendered for double-click');
+  await page.mouse.move(wordPoint.x, wordPoint.y);
+  await page.mouse.down({ clickCount: 1 });
+  await page.mouse.up({ clickCount: 1 });
+  // 460 ms is below the Windows default 500 ms double-click threshold.
+  await page.waitForTimeout(460);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+  await page.waitForTimeout(80);
+  const selectedWord = await page.evaluate(() => window.getSelection()?.toString() ?? '');
+  assert.ok(selectedWord.includes('远山回声'), `double-click selected "${selectedWord}"`);
+  await page.waitForTimeout(650);
+  editor = await readEditorState(page);
+  assert.equal(await page.evaluate(() => window.getSelection()?.toString() ?? ''), selectedWord, 'selection survives recentering');
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `double-click caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  check('near-threshold double-click selects the lower-half word before the editor recenters', `interval=460ms selection="${selectedWord}" caret=${editor.caretCenter}`);
+
+  // Scrolling during the pending recenter window must keep reading mode; no delayed jump back to typing.
+  await wheelEditor(page, -900);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  const quickLine = visibleLines(editor).find((line) => line.text.length > 8 && line.top >= halfBoundary + 8 && line.bottom <= editor.scroller.bottom - 8);
+  assert.ok(quickLine, 'a lower-half line is available for click-then-wheel');
+  const beforeQuickWheel = editor.scrollTop;
+  await page.mouse.click(quickLine.left + 80, (quickLine.top + quickLine.bottom) / 2);
+  await page.waitForTimeout(100);
+  assert.equal((await readEditorState(page)).mode, 'browsing');
+  await wheelEditor(page, 450);
+  await page.waitForTimeout(350);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing', 'pending click recenter was cancelled by wheel');
+  assert.ok(Math.abs(editor.scrollTop - beforeQuickWheel - 450) <= 5, `wheel after click moved reading scrollTop by ${editor.scrollTop - beforeQuickWheel}`);
+  check('wheel right after a reading click cancels the pending recenter and keeps scrolling', `delta=${editor.scrollTop - beforeQuickWheel} mode=${editor.mode}`);
 
   // Copy copies raw Markdown (markers intact).
   await page.locator('button[aria-label="复制 Markdown 原稿"]').click();
@@ -265,7 +421,7 @@ try {
   await page.waitForTimeout(240);
   await page.locator('.note-row').click();
   await page.waitForTimeout(560);
-  assert.match(await page.locator('.cm-content').innerText(), /周二的记录/);
+  assert.match(await page.locator('.cm-content').innerText(), /远山回声/);
 
   // Settings: only default export format; persisted.
   await page.locator('button[aria-label="设置"]').click();
@@ -388,38 +544,49 @@ try {
   await page.waitForTimeout(520);
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 260, y: 130, width: 1000, height: 800 }));
   await page.waitForTimeout(450);
-  let rects = await page.evaluate(() => {
-    const workspace = document.querySelector('.workspace').getBoundingClientRect();
-    const viewport = document.querySelector('.editor-viewport').getBoundingClientRect();
-    const copy = document.querySelector('.copy-button').getBoundingClientRect();
-    return { workspaceHeight: workspace.height, viewportHeight: viewport.height, copyRight: copy.right, width: innerWidth };
-  });
-  assert.ok(Math.abs(rects.viewportHeight - rects.workspaceHeight / 2) <= 1);
+  let layoutState = await readEditorState(page);
+  assertEditorFills(layoutState);
+  assert.equal(layoutState.mode, 'editing');
+  assert.ok(Math.abs(layoutState.caretCenter - layoutState.innerHeight / 2) <= 1.5, `wide caret center=${layoutState.caretCenter} midpoint=${layoutState.innerHeight / 2} caret=${JSON.stringify(layoutState.caretRect)}`);
+  const wideSummary = `${layoutState.innerWidth}×${layoutState.innerHeight} caret=${layoutState.caretCenter}`;
   await page.screenshot({ path: path.join(uiDir, 'layout-wide.png') });
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 420, y: 180, width: 400, height: 300 }));
   await page.waitForTimeout(450);
-  rects = await page.evaluate(() => {
-    const workspace = document.querySelector('.workspace').getBoundingClientRect();
-    const viewport = document.querySelector('.editor-viewport').getBoundingClientRect();
-    const copy = document.querySelector('.copy-button').getBoundingClientRect();
-    const plus = document.querySelector('button[aria-label="新建笔记"]').getBoundingClientRect();
-    const mic = document.querySelector('.mic-control').getBoundingClientRect();
-    return {
-      workspaceHeight: workspace.height,
-      viewportHeight: viewport.height,
-      copyRight: copy.right,
-      copyBottom: copy.bottom,
-      plusLeft: plus.left,
-      micRight: mic.right,
-      width: innerWidth,
-      height: innerHeight,
-    };
-  });
-  assert.ok(Math.abs(rects.viewportHeight - rects.workspaceHeight / 2) <= 1);
-  assert.ok(rects.copyRight <= rects.width && rects.copyBottom <= rects.height);
-  assert.ok(rects.plusLeft >= 0 && rects.micRight <= rects.width);
+  layoutState = await readEditorState(page);
+  assertEditorFills(layoutState);
+  assert.equal(layoutState.mode, 'editing');
+  assert.ok(Math.abs(layoutState.caretCenter - layoutState.innerHeight / 2) <= 1.5, `small caret center=${layoutState.caretCenter} midpoint=${layoutState.innerHeight / 2} caret=${JSON.stringify(layoutState.caretRect)} focusLine=${JSON.stringify(layoutState.focusLineRect)} active=${layoutState.activeClass} pad=${layoutState.paddingTop}/${layoutState.paddingBottom} st=${layoutState.scrollTop}/${layoutState.scrollHeight}/${layoutState.clientHeight}`);
+  assert.ok(layoutState.focusLineRect && layoutState.focusLineRect.height > 40, `wrapped active line spans multiple visual rows: ${JSON.stringify(layoutState.focusLineRect)}`);
+  assert.ok(layoutState.controls.every((control) => control.left >= 0 && control.right <= layoutState.innerWidth && control.top >= 0 && control.bottom <= layoutState.innerHeight), 'bottom controls stay inside the small window');
+  const smallSummary = `${layoutState.innerWidth}×${layoutState.innerHeight} caret=${layoutState.caretCenter}`;
+  await wheelEditor(page, 12000);
+  layoutState = await readEditorState(page);
+  const smallMax = layoutState.scrollHeight - layoutState.clientHeight;
+  assert.equal(layoutState.mode, 'browsing');
+  assert.ok(Math.abs(layoutState.scrollTop - smallMax) <= 1, `small window reached reading bottom scrollTop=${layoutState.scrollTop} max=${smallMax}`);
+  assert.ok(layoutState.lastLine.bottom <= layoutState.controlsTop - 12, `small window last line bottom=${layoutState.lastLine.bottom} controls top=${layoutState.controlsTop}`);
+  assert.ok(layoutState.lastLine.top >= layoutState.scroller.top && layoutState.lastLine.bottom <= layoutState.scroller.bottom, 'small window shows the final line fully');
+  assert.ok(layoutState.lastLine.bottom >= layoutState.workspace.top + layoutState.workspace.height / 2 + 20, 'small window reading reaches the lower half');
   await page.screenshot({ path: path.join(uiDir, 'layout-small.png') });
-  check('layout keeps the half-height text viewport at wide and small expanded sizes');
+
+  // At minimum expanded height, the large H1 caret still fits completely below the fixed title.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 420, y: 180, width: 400, height: 240 }));
+  await page.waitForTimeout(450);
+  await page.keyboard.press('Control+Home');
+  await page.waitForTimeout(500);
+  const minimumState = await readEditorState(page);
+  assert.equal(minimumState.innerHeight, 240);
+  assert.equal(minimumState.mode, 'editing');
+  assert.ok(minimumState.focusLineRect && minimumState.focusLineRect.height > 45, `minimum-height active line is the H1: ${JSON.stringify(minimumState.focusLineRect)}`);
+  assert.ok(minimumState.caretRect && minimumState.caretRect.height >= 38, `H1 caret glyph height=${minimumState.caretRect?.height}`);
+  assert.ok(minimumState.caretRect.top >= minimumState.scroller.top && minimumState.caretRect.bottom <= minimumState.scroller.bottom, `H1 caret ${JSON.stringify(minimumState.caretRect)} is fully inside scroller ${minimumState.scroller.top}..${minimumState.scroller.bottom}`);
+  assert.ok(minimumState.caretCenter > minimumState.innerHeight / 2, 'minimum-height inset nudges the caret down to keep the whole glyph visible');
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 420, y: 180, width: 400, height: 300 }));
+  await page.waitForTimeout(500);
+  const restoredSmall = await readEditorState(page);
+  assert.equal(restoredSmall.mode, 'editing');
+  assert.ok(Math.abs(restoredSmall.caretCenter - restoredSmall.innerHeight / 2) <= 1.5, `restored small caret center=${restoredSmall.caretCenter}`);
+  check('wide and small expanded windows keep a full-workspace editor, centered typing and clear bottom reading', `wide=${wideSummary} small=${smallSummary} wrappedLineHeight=${layoutState.focusLineRect?.height ?? 'n/a'} lastLineBottom=${layoutState.lastLine.bottom} controlsTop=${layoutState.controlsTop} minH1Caret=${minimumState.caretRect.top}-${minimumState.caretRect.bottom}`);
 
   // Pin state.
   const pinState = await page.evaluate(() => window.notepp.window.togglePin());
@@ -459,7 +626,7 @@ try {
   const reopenedState = await page.evaluate(() => window.notepp.window.getState());
   assert.equal(reopenedState.alwaysOnTop, true);
   assert.equal(reopenedState.compact, false);
-  assert.match(await page.locator('.cm-content').innerText(), /周二的记录/);
+  assert.match(await page.locator('.cm-content').innerText(), /远山回声/);
   await page.locator('button[aria-label="设置"]').click();
   await page.waitForTimeout(240);
   assert.equal(await page.locator('.format-segment.is-selected').innerText(), 'pdf');

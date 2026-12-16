@@ -288,10 +288,7 @@ button:focus-visible,
 
 .editor-viewport {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 50%;
+  inset: 0;
   overflow: hidden;
 }
 
