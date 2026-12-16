@@ -699,34 +699,23 @@ button:focus-visible,
   padding-bottom: 5px;
 }
 
-.note-row {
+.note-entry {
   position: relative;
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 49px;
-  padding: 7px 10px 6px 12px;
+  align-items: stretch;
   border-radius: 11px;
-  cursor: pointer;
-  outline: none;
   transition: background 140ms ease;
 }
 
-.note-row:hover {
+.note-entry:hover {
   background: #e7e3da;
 }
 
-.note-row:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: -2px;
-}
-
-.note-row.is-current {
+.note-entry.is-current {
   background: #e6ecf9;
 }
 
-.note-row.is-current::before {
+.note-entry.is-current::before {
   content: "";
   position: absolute;
   top: 14px;
@@ -735,6 +724,147 @@ button:focus-visible,
   width: 2px;
   border-radius: 2px;
   background: var(--accent);
+}
+
+.note-row {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  min-height: 49px;
+  padding: 7px 4px 6px 12px;
+  border: 0;
+  border-radius: 11px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.note-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.note-row-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  align-self: center;
+  gap: 2px;
+  padding-right: 6px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+
+.note-entry:hover .note-row-actions,
+.note-entry:focus-within .note-row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.note-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #7d786e;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.note-action:hover {
+  background: rgba(255, 255, 255, 0.6);
+  color: var(--ink);
+}
+
+.note-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+.note-delete-action:hover {
+  background: #f4ddd6;
+  color: #9c3a25;
+}
+
+.note-delete-confirm {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 49px;
+  padding: 7px 10px 7px 12px;
+}
+
+.note-delete-question {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 560;
+  line-height: 1.55;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note-delete-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.note-confirm-delete,
+.note-cancel-delete {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.note-confirm-delete {
+  border: 1px solid #9f3b28;
+  background: #a8432f;
+  color: #fff;
+}
+
+.note-confirm-delete:hover:not(:disabled) {
+  background: #8f3726;
+}
+
+.note-cancel-delete {
+  border: 1px solid #d3cdc1;
+  background: var(--paper-soft);
+  color: var(--ink-soft);
+}
+
+.note-cancel-delete:hover:not(:disabled) {
+  border-color: #bcb5a8;
+  background: #fff;
+}
+
+.note-confirm-delete:disabled,
+.note-cancel-delete:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 .note-row-title {
@@ -771,8 +901,8 @@ button:focus-visible,
   transition: opacity 140ms ease, transform 140ms ease;
 }
 
-.note-row:hover .note-row-created,
-.note-row:focus-visible .note-row-created {
+.note-entry:hover .note-row-created,
+.note-entry:focus-within .note-row-created {
   opacity: 1;
   transform: translateY(0);
 }
@@ -1077,6 +1207,45 @@ button:focus-visible,
   }
   100% {
     transform: scale(1);
+  }
+}
+
+@media (max-width: 520px) {
+  .history-inner {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+
+  .day-group {
+    grid-template-columns: 56px minmax(0, 1fr);
+    column-gap: 8px;
+  }
+
+  .note-row {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 2px;
+    padding-left: 8px;
+  }
+
+  .note-row-title {
+    width: 100%;
+  }
+
+  .note-row-dates {
+    align-items: flex-start;
+    font-size: 9.5px;
+  }
+
+  .note-row-actions {
+    padding-right: 4px;
+  }
+
+  .note-delete-confirm {
+    gap: 8px;
+    padding-right: 8px;
+    padding-left: 8px;
   }
 }
 

@@ -490,6 +490,10 @@ function registerIpc(): void {
     }
     return noteService.setTitle(payload.id, payload.title);
   });
+  ipcMain.handle('notes:remove', (_event, id: unknown) => {
+    if (typeof id !== 'string') throw new Error('无效的笔记编号');
+    return noteService.remove(id);
+  });
   ipcMain.handle('notes:list', () => noteService.list());
   ipcMain.handle('notes:search', (_event, query: unknown) => {
     return noteService.search(typeof query === 'string' ? query : '');

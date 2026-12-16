@@ -25,6 +25,7 @@ import {
   CheckIcon,
   CloseIcon,
   CopyIcon,
+  EditIcon,
   ExportIcon,
   HistoryIcon,
   LogoGlyph,
@@ -32,6 +33,7 @@ import {
   PlusIcon,
   SearchIcon,
   SettingsIcon,
+  TrashIcon,
 } from './components/Icons';
 import { startMicCapture, type MicCaptureHandle } from './lib/mic';
 
@@ -94,6 +96,20 @@ function prefersReducedMotion(): boolean {
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error ?? '未知错误');
+}
+
+function focusNoteAction(id: string, action: 'edit' | 'delete'): void {
+  requestAnimationFrame(() => {
+    const button = Array.from(document.querySelectorAll<HTMLButtonElement>(`button[data-note-action="${action}"]`))
+      .find((element) => element.dataset.noteId === id);
+    button?.focus();
+  });
+}
+
+function focusConfirmDelete(): void {
+  requestAnimationFrame(() => {
+    document.querySelector<HTMLButtonElement>('.note-delete-confirm .note-confirm-delete')?.focus();
+  });
 }
 
 function useWindowDrag(onClick?: () => void | Promise<void>) {
@@ -273,6 +289,9 @@ export default function App() {
   const [settings, setSettings] = useState<Settings>({ defaultExportFormat: 'md' });
   const [historyItems, setHistoryItems] = useState<NoteSummary[]>([]);
   const [historyQuery, setHistoryQuery] = useState('');
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -306,6 +325,10 @@ export default function App() {
   const voiceIdleWaitersRef = useRef<Array<() => void>>([]);
   const overlayRef = useRef(overlay);
   overlayRef.current = overlay;
+  const pendingDeleteIdRef = useRef(pendingDeleteId);
+  pendingDeleteIdRef.current = pendingDeleteId;
+  const deletingRef = useRef(false);
+  const deletingIdRef = useRef<string | null>(null);
   const exportMenuOpenRef = useRef(exportMenuOpen);
   exportMenuOpenRef.current = exportMenuOpen;
 
@@ -499,7 +522,12 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [overlay, historyQuery, windowState.compact, notifyError]);
+  }, [overlay, historyQuery, historyRevision, windowState.compact, notifyError]);
+
+  // Focus only after the confirmation button is re-enabled by the commit.
+  useEffect(() => {
+    if (pendingDeleteId !== null && deletingId === null) focusConfirmDelete();
+  }, [pendingDeleteId, deletingId]);
 
   // Voice duration ticks only while the microphone is open.
   useEffect(() => {
@@ -513,6 +541,7 @@ export default function App() {
   const closePanels = useCallback((focusEditor = false) => {
     setOverlay(null);
     setExportMenuOpen(false);
+    setPendingDeleteId(null);
     if (focusEditor) requestAnimationFrame(() => editorRef.current?.focus());
   }, []);
 
@@ -523,6 +552,13 @@ export default function App() {
         setExportMenuOpen(false);
         editorRef.current?.focus();
       } else if (overlayRef.current) {
+        const confirmingId = pendingDeleteIdRef.current;
+        if (overlayRef.current === 'history' && confirmingId) {
+          if (deletingRef.current) return;
+          setPendingDeleteId(null);
+          focusNoteAction(confirmingId, 'delete');
+          return;
+        }
         setOverlay(null);
         editorRef.current?.focus();
       }
@@ -535,6 +571,8 @@ export default function App() {
     const previous = draftRef.current;
     if (previous.content === next) return;
     const id = previous.id;
+    // The old editor can emit one last change while a delete is awaiting disk/transition.
+    if (deletingRef.current && deletingIdRef.current === id) return;
     draftRef.current = { ...previous, content: next };
     setDraft((current) => (current.id === id ? { ...current, content: next } : current));
     setSaveState('saving');
@@ -557,6 +595,7 @@ export default function App() {
     const previous = draftRef.current;
     if (previous.title === next) return;
     const id = previous.id;
+    if (deletingRef.current && deletingIdRef.current === id) return;
     draftRef.current = { ...previous, title: next };
     setDraft((current) => (current.id === id ? { ...current, title: next } : current));
     setSaveState('saving');
@@ -590,6 +629,7 @@ export default function App() {
       await window.notepp.notes.flush();
       setOverlay(null);
       setExportMenuOpen(false);
+      setPendingDeleteId(null);
       if (!prefersReducedMotion()) {
         setEditorPhase('leaving');
         await delay(95);
@@ -623,6 +663,7 @@ export default function App() {
 
   const openHistory = useCallback(() => {
     setExportMenuOpen(false);
+    setPendingDeleteId(null);
     if (overlay === 'history') {
       setOverlay(null);
       editorRef.current?.focus();
@@ -636,6 +677,7 @@ export default function App() {
 
   const openSettings = useCallback(() => {
     setExportMenuOpen(false);
+    setPendingDeleteId(null);
     if (overlay === 'settings') {
       setOverlay(null);
       editorRef.current?.focus();
@@ -644,10 +686,12 @@ export default function App() {
     setOverlay('settings');
   }, [overlay]);
 
-  const openNote = useCallback(async (id: string) => {
+  const openNote = useCallback(async (id: string, focusEditor = false) => {
     if (transitioningRef.current) return;
     if (id === draftRef.current.id) {
       setOverlay(null);
+      setPendingDeleteId(null);
+      if (focusEditor) pendingFocusRef.current = 'editor';
       requestAnimationFrame(() => editorRef.current?.focus());
       return;
     }
@@ -662,10 +706,62 @@ export default function App() {
         return;
       }
       const next = draftFromNote(note);
-      pendingFocusRef.current = null;
+      pendingFocusRef.current = focusEditor ? 'editor' : null;
       await transitionTo(() => next);
     } catch (error) {
       notifyError(`打开笔记失败：${errorMessage(error)}`);
+    }
+  }, [notifyError, transitionTo, voiceStatus.status, waitForVoiceIdle]);
+
+  const requestDelete = useCallback((id: string) => {
+    if (deletingRef.current) return;
+    setPendingDeleteId(id);
+  }, []);
+
+  const cancelDelete = useCallback(() => {
+    if (deletingRef.current) return;
+    const id = pendingDeleteIdRef.current;
+    setPendingDeleteId(null);
+    if (id) focusNoteAction(id, 'delete');
+  }, []);
+
+  const handleDeleteNote = useCallback(async (item: NoteSummary) => {
+    if (deletingRef.current) return;
+    deletingRef.current = true;
+    const id = item.id;
+    deletingIdRef.current = id;
+    setDeletingId(id);
+    try {
+      const isCurrent = draftRef.current.id === id;
+      let nextDraft: Draft | null = null;
+      if (isCurrent) {
+        if (micActiveRef.current || captureRef.current || voiceStatus.status === 'finishing') {
+          await stopVoiceRef.current();
+          await waitForVoiceIdle(1800);
+        }
+        const remaining = await window.notepp.notes.list();
+        const fallback = remaining.find((entry) => entry.id !== id);
+        const fallbackNote = fallback ? await window.notepp.notes.get(fallback.id) : null;
+        nextDraft = fallbackNote ? draftFromNote(fallbackNote) : emptyDraft();
+      }
+      const removed = await window.notepp.notes.remove(id);
+      setPendingDeleteId(null);
+      setHistoryItems((current) => current.filter((entry) => entry.id !== id));
+      setHistoryRevision((value) => value + 1);
+      if (isCurrent && nextDraft) {
+        if (removed) changeSeqRef.current += 1;
+        const next = nextDraft;
+        pendingFocusRef.current = next.meta ? null : 'title';
+        await transitionTo(() => next);
+      } else if (removed) {
+        searchInputRef.current?.focus();
+      }
+    } catch (error) {
+      notifyError(`删除失败：${errorMessage(error)}`);
+    } finally {
+      deletingRef.current = false;
+      deletingIdRef.current = null;
+      setDeletingId(null);
     }
   }, [notifyError, transitionTo, voiceStatus.status, waitForVoiceIdle]);
 
@@ -1071,7 +1167,10 @@ export default function App() {
               className="search-input"
               type="text"
               value={historyQuery}
-              onChange={(event) => setHistoryQuery(event.target.value)}
+              onChange={(event) => {
+                setHistoryQuery(event.target.value);
+                setPendingDeleteId(null);
+              }}
               placeholder="搜索笔记"
               aria-label="搜索笔记"
               spellCheck={false}
@@ -1084,6 +1183,7 @@ export default function App() {
                 aria-label="清空搜索"
                 onClick={() => {
                   setHistoryQuery('');
+                  setPendingDeleteId(null);
                   searchInputRef.current?.focus();
                 }}
               >
@@ -1104,29 +1204,78 @@ export default function App() {
                     <span>{group.label}</span>
                   </div>
                   <div className="day-notes">
-                    {group.items.map((item) => (
-                      <div
-                        key={item.id}
-                        role="button"
-                        tabIndex={0}
-                        className={`note-row ${item.id === draft.id ? 'is-current' : ''}`}
-                        aria-current={item.id === draft.id ? 'true' : undefined}
-                        aria-label={`${item.title}，最后修改 ${formatMinute(item.updatedAt)}`}
-                        onClick={() => void openNote(item.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter' || event.key === ' ') {
-                            event.preventDefault();
-                            void openNote(item.id);
-                          }
-                        }}
-                      >
-                        <span className="note-row-title">{item.title}</span>
-                        <span className="note-row-dates">
-                          <span className="note-row-modified">{formatMinute(item.updatedAt)}</span>
-                          <span className="note-row-created">创建 {formatMinute(item.createdAt)}</span>
-                        </span>
-                      </div>
-                    ))}
+                    {group.items.map((item) => {
+                      const isCurrent = item.id === draft.id;
+                      const confirming = pendingDeleteId === item.id;
+                      const deleting = deletingId === item.id;
+                      return (
+                        <div key={item.id} className={`note-entry ${isCurrent ? 'is-current' : ''} ${confirming ? 'is-confirming' : ''}`}>
+                          {confirming ? (
+                            <div className="note-delete-confirm" role="group" aria-label={`删除「${item.title}」`}>
+                              <span className="note-delete-question">删除「{item.title}」？</span>
+                              <span className="note-delete-actions">
+                                <button
+                                  type="button"
+                                  className="note-confirm-delete"
+                                  disabled={deleting}
+                                  onClick={() => void handleDeleteNote(item)}
+                                >
+                                  {deleting ? '正在删除…' : '确认删除'}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="note-cancel-delete"
+                                  disabled={deleting}
+                                  onClick={cancelDelete}
+                                >
+                                  取消
+                                </button>
+                              </span>
+                            </div>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className={`note-row ${isCurrent ? 'is-current' : ''}`}
+                                aria-current={isCurrent ? 'true' : undefined}
+                                aria-label={`${item.title}，最后修改 ${formatMinute(item.updatedAt)}`}
+                                onClick={() => void openNote(item.id)}
+                              >
+                                <span className="note-row-title">{item.title}</span>
+                                <span className="note-row-dates">
+                                  <span className="note-row-modified">{formatMinute(item.updatedAt)}</span>
+                                  <span className="note-row-created">创建 {formatMinute(item.createdAt)}</span>
+                                </span>
+                              </button>
+                              <div className="note-row-actions">
+                                <button
+                                  type="button"
+                                  className="note-action note-edit-action"
+                                  data-note-action="edit"
+                                  data-note-id={item.id}
+                                  aria-label={`编辑「${item.title}」`}
+                                  title="编辑笔记"
+                                  onClick={() => void openNote(item.id, true)}
+                                >
+                                  <EditIcon size={16} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="note-action note-delete-action"
+                                  data-note-action="delete"
+                                  data-note-id={item.id}
+                                  aria-label={`删除「${item.title}」`}
+                                  title="删除笔记"
+                                  onClick={() => requestDelete(item.id)}
+                                >
+                                  <TrashIcon size={16} />
+                                </button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </section>
               ))

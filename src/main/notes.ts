@@ -87,6 +87,8 @@ export class NoteService extends EventEmitter {
   private readonly debounceMs: number;
   private readonly notes = new Map<string, Note>();
   private readonly dirty = new Set<string>();
+  // Deleted ids stay retired for this process so late edits cannot recreate them.
+  private readonly removedIds = new Set<string>();
   private saveTimer: NodeJS.Timeout | null = null;
 
   constructor(dataDir: string, options: NoteServiceOptions = {}) {
@@ -144,7 +146,7 @@ export class NoteService extends EventEmitter {
     if (typeof content !== 'string') throw new Error('无效的笔记正文');
     const existing = this.notes.get(id);
     if (!existing) {
-      if (content.trim().length === 0) return { summary: null, created: false };
+      if (this.removedIds.has(id) || content.trim().length === 0) return { summary: null, created: false };
       const timestamp = toLocalIso(this.now());
       const note: Note = {
         id,
@@ -175,7 +177,7 @@ export class NoteService extends EventEmitter {
     const explicit = cleaned.trim().length > 0 ? cleaned : '';
     const existing = this.notes.get(id);
     if (!existing) {
-      if (!explicit) return { summary: null, created: false };
+      if (this.removedIds.has(id) || !explicit) return { summary: null, created: false };
       const timestamp = toLocalIso(this.now());
       const note: Note = {
         id,
@@ -197,6 +199,35 @@ export class NoteService extends EventEmitter {
     this.dirty.add(id);
     this.scheduleSave();
     return { summary: toSummary(existing), created: false };
+  }
+
+  remove(id: string): boolean {
+    if (!NOTE_ID_PATTERN.test(id)) throw new Error('无效的笔记编号');
+    if (!this.notes.has(id)) return false;
+    this.unlinkNoteFile(this.filePath(id));
+    this.notes.delete(id);
+    this.dirty.delete(id);
+    this.removedIds.add(id);
+    if (this.dirty.size === 0 && this.saveTimer) {
+      clearTimeout(this.saveTimer);
+      this.saveTimer = null;
+    }
+    return true;
+  }
+
+  private unlinkNoteFile(filePath: string): void {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        fs.unlinkSync(filePath);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') return;
+        // Windows can briefly lock the file (indexer / antivirus). Retry, then surface the failure.
+        if ((code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES') || attempt >= 5) throw error;
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15 + attempt * 15);
+      }
+    }
   }
 
   flushAllSync(): string[] {
@@ -251,6 +282,7 @@ export class NoteService extends EventEmitter {
   /** Seed imported or test notes; uses the same time/title rules as live editing. */
   seed(id: string, content: string, createdAt: string, updatedAt = createdAt, title = ''): void {
     if (!NOTE_ID_PATTERN.test(id)) throw new Error('无效的笔记编号');
+    this.removedIds.delete(id);
     const note: Note = {
       id,
       title,

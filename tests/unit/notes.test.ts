@@ -167,6 +167,100 @@ describe('NoteService', () => {
     expect(note?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     service.dispose();
   });
+
+  it('removes a note from memory, search, and disk so it stays deleted after reload', () => {
+    const dir = tempDir();
+    const service = new NoteService(dir);
+    service.seed(ID_A, '# 要删除\n\n不再保留。', '2026-12-17T01:00:00.000+08:00');
+    service.seed(ID_B, '# 保留\n\n还在。', '2026-12-17T02:00:00.000+08:00');
+
+    expect(service.remove(ID_A)).toBe(true);
+    expect(service.get(ID_A)).toBeNull();
+    expect(service.list().map((note) => note.id)).toEqual([ID_B]);
+    expect(service.search('不再保留')).toEqual([]);
+    expect(fs.existsSync(path.join(dir, 'notes', `${ID_A}.md`))).toBe(false);
+    expect(fs.existsSync(path.join(dir, 'notes', `${ID_B}.md`))).toBe(true);
+    expect(service.remove(ID_A)).toBe(false);
+    service.dispose();
+
+    const reopened = new NoteService(dir);
+    expect(reopened.get(ID_A)).toBeNull();
+    expect(reopened.get(ID_B)?.content).toContain('还在');
+    reopened.dispose();
+  });
+
+  it('cancels a pending debounced save when a dirty note is removed', async () => {
+    const dir = tempDir();
+    const service = new NoteService(dir, { debounceMs: 10 });
+    service.seed(ID_B, '# 另一则', '2026-12-17T01:00:00.000+08:00');
+    service.change(ID_A, '# 还没写盘\n\n删除前仍在防抖等待中。');
+    const filePath = path.join(dir, 'notes', `${ID_A}.md`);
+    expect(fs.existsSync(filePath)).toBe(false);
+
+    expect(service.remove(ID_A)).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    service.flushAllSync();
+    service.dispose();
+
+    expect(fs.existsSync(filePath)).toBe(false);
+    const reopened = new NoteService(dir);
+    expect(reopened.get(ID_A)).toBeNull();
+    expect(reopened.get(ID_B)?.content).toContain('另一则');
+    reopened.dispose();
+  });
+
+  it('keeps the note searchable when its file cannot be removed', () => {
+    const dir = tempDir();
+    const service = new NoteService(dir);
+    service.seed(ID_A, '# 不能删\n\n文件被占用时保留。', '2026-12-17T01:00:00.000+08:00');
+    const filePath = path.join(dir, 'notes', `${ID_A}.md`);
+    fs.unlinkSync(filePath);
+    fs.mkdirSync(filePath);
+    fs.writeFileSync(path.join(filePath, 'blocker'), 'x', 'utf8');
+
+    expect(() => service.remove(ID_A)).toThrow();
+    expect(service.get(ID_A)?.content).toContain('文件被占用时保留');
+    expect(service.search('被占用').map((note) => note.id)).toEqual([ID_A]);
+    service.dispose();
+  });
+
+  it('ignores late edits for a removed id and never recreates its file', () => {
+    const dir = tempDir();
+    let clock = new Date(2026, 11, 17, 3, 0, 0);
+    const service = new NoteService(dir, { now: () => clock, debounceMs: 10_000 });
+    service.seed(ID_A, '# 已删\n\n原文', '2026-12-17T01:00:00.000+08:00');
+    service.seed(ID_B, '# 还在\n\n另一则', '2026-12-17T02:00:00.000+08:00');
+    expect(service.remove(ID_A)).toBe(true);
+
+    clock = new Date(2026, 11, 17, 3, 1, 0);
+    expect(service.change(ID_A, '迟到正文 LATE-INPUT')).toEqual({ summary: null, created: false });
+    expect(service.setTitle(ID_A, '复活标题')).toEqual({ summary: null, created: false });
+    expect(service.get(ID_A)).toBeNull();
+    expect(service.list().map((note) => note.id)).toEqual([ID_B]);
+    expect(service.search('LATE-INPUT')).toEqual([]);
+    service.flushAllSync();
+    expect(fs.existsSync(path.join(dir, 'notes', `${ID_A}.md`))).toBe(false);
+    expect(service.change(ID_B, '# 还在\n\n另一则，仍可编辑').summary?.title).toBe('还在');
+    service.dispose();
+
+    const reopened = new NoteService(dir);
+    expect(reopened.get(ID_A)).toBeNull();
+    expect(reopened.get(ID_B)?.content).toContain('仍可编辑');
+    reopened.dispose();
+  });
+
+  it('rejects invalid note ids on remove without touching other notes', () => {
+    const dir = tempDir();
+    const service = new NoteService(dir);
+    service.seed(ID_A, '# 安全', '2026-12-17T01:00:00.000+08:00');
+
+    for (const invalid of ['', 'short', `../${ID_A}`, `${ID_A}/x`, '..\\..\\secret']) {
+      expect(() => service.remove(invalid)).toThrow('无效的笔记编号');
+    }
+    expect(service.get(ID_A)?.content).toContain('安全');
+    expect(fs.existsSync(path.join(dir, 'notes', `${ID_A}.md`))).toBe(true);
+    service.dispose();
+  });
 });
 
 describe('SettingsService', () => {

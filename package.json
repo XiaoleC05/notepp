@@ -15,6 +15,7 @@
     "test": "vitest run",
     "test:e2e": "npm run build && node tests/e2e/run.mjs",
     "test:title": "npm run build && node tests/e2e/title.mjs",
+    "test:manage": "npm run build && node tests/e2e/manage.mjs",
     "test:voice": "npm run build && node tests/e2e/voice.mjs",
     "test:os-window": "npm run build && node tests/e2e/os-window.mjs",
     "test:packaged": "node tests/e2e/packaged.mjs",
