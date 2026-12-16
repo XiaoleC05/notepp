@@ -22,6 +22,7 @@ note++ 是一本只放在本机的悬浮笔记：写、找、离线听写、导�
 | 左下角话筒 | 点击开始离线听写，再次点击结束并提交。录音时按钮展开为五条短波形和计时。 |
 | 右下角复制图标 | 把当前笔记的 Markdown 原稿正文复制到剪贴板（不含文件元数据）。图标短暂变成对勾。 |
 | 顶栏空白处右键 / 托盘右键 | 显示或隐藏、固定在最上层、导出当前笔记、退出。 |
+| 桌面或文件夹空白处右键 | “打开 note++”。Windows 11 默认新菜单把它放在“显示更多选项”里；启用经典完整右键菜单后直接显示在第一层。见“桌面右键入口”。 |
 | 托盘图标左键 | 显示或隐藏窗口。 |
 | 关闭窗口或托盘退出 | 先保存再退出。隐藏到托盘不退出进程，并会结束正在进行的听写。 |
 
@@ -68,6 +69,14 @@ PDF 与 DOCX 只负责导出，不是可继续编辑的主文件。内部始终�
 - 相对路径按 `paths.json` 所在目录解析；绝对路径原样使用。环境变量 `NOTEPP_DATA_DIR` 与 `NOTEPP_EXPORT_DIR` 优先于文件配置；测试时也用它隔离数据。
 - 修改 `paths.json` 后重启即可生效；不会自动搬走旧目录里的笔记。需要迁移时先关闭应用，把旧数据目录整体复制到新位置，再更新配置。
 - 安装器会在桌面与开始菜单创建 `note++.lnk`；快捷方式直接启动安装目录里的 `notepp.exe`，无需额外工作目录或环境变量。
+
+## 桌面右键入口
+
+`context-menu/` 是一个可选的原生 Windows 右键集成，包含 `IExplorerCommand` COM DLL 源码与安装脚本，在桌面空白处及文件夹空白处的右键菜单加入“打开 note++”。
+
+- Windows 11 默认的新版右键菜单只允许打包应用注册 `IExplorerCommand`，而官方清单的 `desktop5:ItemType` 不接受 `DesktopBackground`；因此未打包的命令会出现在 **显示更多选项** 里。
+- 如果希望它直接显示在第一层，可以启用 Windows 的经典完整右键菜单（`HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32` 空默认值）。这是全系统外观变化，需要重启资源管理器；`context-menu/install.ps1 -ClassicMenu` 会一并设置。
+- 需要 64 位 MinGW-w64 的 `g++.exe`；安装与卸载步骤见 [context-menu/README.md](context-menu/README.md)。当前安装包没有自动部署这个可选组件。
 
 ## 离线语音
 
@@ -123,7 +132,7 @@ npm run dist                # 生成 NSIS 安装包 release/notepp-Setup-1.0.0.e
 
 ## 公开源码范围
 
-- 本仓库包含：`src/`、`tests/`、`scripts/`、`asr/worker.py`、`asr/client.mjs`、图标资源、构建配置、测试摘要与通用界面截图。
+- 本仓库包含：`src/`、`tests/`、`scripts/`、`asr/worker.py`、`asr/client.mjs`、`context-menu/` 原生右键命令源码、图标资源、构建配置、测试摘要与通用界面截图。
 - 本仓库不包含：模型权重、CUDA DLL、Python 运行时、`node_modules/`、构建产物、安装包、本机快捷方式、本机笔记数据、测试日志与带本机路径的验收 JSON。
 - 应用源码许可证见 [LICENSE](LICENSE)，第三方组件说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 

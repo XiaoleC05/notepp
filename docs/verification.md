@@ -42,6 +42,14 @@ During the 119.2-minute-equivalent soak, 120 resident-worker requests all succee
 
 ![Voice recording in progress](images/voice-recording.png)
 
+## Desktop context menu
+
+The optional native `IExplorerCommand` command was compiled with 64-bit MinGW-w64 and registered per-user for `DesktopBackground` and `Directory\Background`.
+
+- In Windows 11's default menu it appeared under “显示更多选项” and a real OS mouse click launched the installed `notepp.exe` main window.
+- After enabling the classic full context menu and restarting Explorer, “打开 note++” appeared directly in the first-level desktop menu with its icon; a real OS mouse click launched `notepp.exe` and closing it exited cleanly.
+- The modern sparse-MSIX path was investigated but not shipped: `makeappx` from Windows SDK BuildTools 10.0.28000 rejects `DesktopBackground` for `desktop5:ItemType`, matching the documented limitation that only files, directories, and folder backgrounds are supported.
+
 ## Coverage limits
 
 - Accuracy was measured on only seven synthetic SAPI clips (about 206 s total), not on real meetings, noise, accents, or multiple speakers.
