@@ -457,7 +457,8 @@ button:focus-visible,
   pointer-events: none;
 }
 
-.dock-left {
+.dock-left,
+.dock-right {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -501,6 +502,22 @@ button:focus-visible,
   background: #e5ecfb;
   color: var(--accent-deep);
   animation: copy-pop 430ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.save-button.is-saving {
+  color: var(--accent-deep);
+  cursor: progress;
+}
+
+.save-button.is-saved {
+  background: #e5ecfb;
+  color: var(--accent-deep);
+  animation: copy-pop 430ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.save-button.is-error {
+  background: #f9e8e2;
+  color: var(--danger);
 }
 
 .mic-control.recording,

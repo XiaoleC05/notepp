@@ -4,6 +4,7 @@ import type {
   ExportResult,
   Note,
   NoteChangeResult,
+  NoteFlushResult,
   NoteSummary,
   Settings,
   VoiceStatusEvent,
@@ -27,7 +28,7 @@ export interface NoteppApi {
     change(id: string, content: string): Promise<NoteChangeResult>;
     setTitle(id: string, title: string): Promise<NoteChangeResult>;
     remove(id: string): Promise<boolean>;
-    flush(): Promise<void>;
+    flush(): Promise<NoteFlushResult>;
     list(): Promise<NoteSummary[]>;
     search(query: string): Promise<NoteSummary[]>;
     get(id: string): Promise<Note | null>;

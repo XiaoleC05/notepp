@@ -4,7 +4,7 @@ import path from 'node:path';
 import { parseNoteFile, serializeNoteFile } from '../shared/markdown-file';
 import { displayTitle } from '../shared/title';
 import { toLocalIso } from '../shared/time';
-import type { Note, NoteChangeResult, NoteSummary } from '../shared/types';
+import type { Note, NoteChangeResult, NoteFlushResult, NoteSummary } from '../shared/types';
 
 export const NOTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 
@@ -230,13 +230,14 @@ export class NoteService extends EventEmitter {
     }
   }
 
-  flushAllSync(): string[] {
+  flushAllSync(): NoteFlushResult {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
-    if (this.dirty.size === 0) return [];
     const saved: string[] = [];
+    const failed: string[] = [];
+    if (this.dirty.size === 0) return { saved, failed };
     for (const id of Array.from(this.dirty)) {
       const note = this.notes.get(id);
       if (!note) {
@@ -248,11 +249,13 @@ export class NoteService extends EventEmitter {
         this.dirty.delete(id);
         saved.push(id);
       } catch (error) {
-        this.emit('save-error', `保存失败：${(error as Error).message}`);
+        const message = `保存失败：${(error as Error).message}`;
+        failed.push(message);
+        this.emit('save-error', message);
       }
     }
     if (saved.length > 0) this.emit('saved', saved);
-    return saved;
+    return { saved, failed };
   }
 
   list(): NoteSummary[] {

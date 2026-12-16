@@ -31,6 +31,7 @@ import {
   LogoGlyph,
   MicIcon,
   PlusIcon,
+  SaveIcon,
   SearchIcon,
   SettingsIcon,
   TrashIcon,
@@ -52,6 +53,7 @@ interface HistoryGroup {
 
 type EditorPhase = 'idle' | 'leaving' | 'entering';
 type ExportFeedback = 'idle' | 'done' | 'error' | 'empty';
+type SaveFeedback = 'idle' | 'saving' | 'saved' | 'error';
 
 const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
@@ -284,6 +286,7 @@ export default function App() {
   const [booting, setBooting] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savedTick, setSavedTick] = useState(0);
+  const [saveFeedback, setSaveFeedback] = useState<SaveFeedback>('idle');
   const [overlay, setOverlay] = useState<'history' | 'settings' | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [settings, setSettings] = useState<Settings>({ defaultExportFormat: 'md' });
@@ -309,6 +312,8 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const errorTimerRef = useRef<number | null>(null);
   const savedTimerRef = useRef<number | null>(null);
+  const saveFeedbackTimerRef = useRef<number | null>(null);
+  const savingNowRef = useRef(false);
   const copiedTimerRef = useRef<number | null>(null);
   const exportTimerRef = useRef<number | null>(null);
   const changeSeqRef = useRef(0);
@@ -336,6 +341,14 @@ export default function App() {
     setErrorBanner(message);
     if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
     errorTimerRef.current = window.setTimeout(() => setErrorBanner(null), 5200);
+  }, []);
+
+  const clearSaveFeedback = useCallback(() => {
+    if (saveFeedbackTimerRef.current) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+    }
+    setSaveFeedback('idle');
   }, []);
 
   const exportRef = useRef<(format?: ExportFormat) => Promise<void>>(async () => undefined);
@@ -495,6 +508,7 @@ export default function App() {
       for (const cleanup of cleanups) cleanup();
       if (errorTimerRef.current) window.clearTimeout(errorTimerRef.current);
       if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
+      if (saveFeedbackTimerRef.current) window.clearTimeout(saveFeedbackTimerRef.current);
       if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
       if (exportTimerRef.current) window.clearTimeout(exportTimerRef.current);
       resolveVoiceIdle();
@@ -575,6 +589,7 @@ export default function App() {
     if (deletingRef.current && deletingIdRef.current === id) return;
     draftRef.current = { ...previous, content: next };
     setDraft((current) => (current.id === id ? { ...current, content: next } : current));
+    clearSaveFeedback();
     setSaveState('saving');
     const sequence = ++changeSeqRef.current;
     void window.notepp.notes.change(id, next).then((result) => {
@@ -589,7 +604,7 @@ export default function App() {
       setSaveState('error');
       notifyError(`保存失败：${errorMessage(error)}`);
     });
-  }, [notifyError]);
+  }, [clearSaveFeedback, notifyError]);
 
   const handleTitleChange = useCallback((next: string) => {
     const previous = draftRef.current;
@@ -598,6 +613,7 @@ export default function App() {
     if (deletingRef.current && deletingIdRef.current === id) return;
     draftRef.current = { ...previous, title: next };
     setDraft((current) => (current.id === id ? { ...current, title: next } : current));
+    clearSaveFeedback();
     setSaveState('saving');
     const sequence = ++changeSeqRef.current;
     void window.notepp.notes.setTitle(id, next).then((result) => {
@@ -608,7 +624,7 @@ export default function App() {
       setSaveState('error');
       notifyError(`保存标题失败：${errorMessage(error)}`);
     });
-  }, [notifyError]);
+  }, [clearSaveFeedback, notifyError]);
 
   useEffect(() => {
     if (booting) return;
@@ -638,6 +654,7 @@ export default function App() {
       draftRef.current = next;
       setDraft(next);
       setEditorKey((value) => value + 1);
+      clearSaveFeedback();
       setSaveState('idle');
       setEditorPhase('entering');
       window.setTimeout(() => setEditorPhase((phase) => (phase === 'entering' ? 'idle' : phase)), 250);
@@ -649,7 +666,7 @@ export default function App() {
     } finally {
       transitioningRef.current = false;
     }
-  }, [notifyError]);
+  }, [clearSaveFeedback, notifyError]);
 
   const handleNewNote = useCallback(async () => {
     if (transitioningRef.current) return;
@@ -826,6 +843,41 @@ export default function App() {
     }
   }, [notifyError]);
 
+  const handleSave = useCallback(async () => {
+    if (savingNowRef.current) return;
+    const current = draftRef.current;
+    if (!current.meta) return;
+    savingNowRef.current = true;
+    const sequence = changeSeqRef.current;
+    if (saveFeedbackTimerRef.current) {
+      window.clearTimeout(saveFeedbackTimerRef.current);
+      saveFeedbackTimerRef.current = null;
+    }
+    setSaveFeedback('saving');
+    try {
+      const result = await window.notepp.notes.flush();
+      if (draftRef.current.id !== current.id) return;
+      if (result.failed.length > 0) {
+        if (changeSeqRef.current === sequence) setSaveFeedback('error');
+        return;
+      }
+      if (changeSeqRef.current !== sequence) return;
+      setErrorBanner((message) => (message?.startsWith('保存失败：') ? null : message));
+      setSaveFeedback('saved');
+      saveFeedbackTimerRef.current = window.setTimeout(() => {
+        saveFeedbackTimerRef.current = null;
+        setSaveFeedback((state) => (state === 'saved' ? 'idle' : state));
+      }, 1400);
+    } catch (error) {
+      if (draftRef.current.id === current.id) {
+        setSaveFeedback('error');
+        notifyError(`保存失败：${errorMessage(error)}`);
+      }
+    } finally {
+      savingNowRef.current = false;
+    }
+  }, [notifyError]);
+
   const stopVoice = useCallback(async () => {
     const capture = captureRef.current;
     if (!capture && !micActiveRef.current) return;
@@ -933,6 +985,15 @@ export default function App() {
   const micFinishing = voiceStatus.status === 'finishing' && !micActive;
   const micDisabled = micPreparing || voiceStatus.status === 'loading' || voiceStatus.status === 'error' || micFinishing;
   const hasExportableNote = !!draft.meta && (draft.title.trim().length > 0 || draft.content.trim().length > 0);
+  const saveTitle = !draft.meta
+    ? '空白草稿没有可保存的内容'
+    : saveFeedback === 'saving'
+      ? '正在保存到本机…'
+      : saveFeedback === 'saved'
+        ? '已保存到本机'
+        : saveFeedback === 'error'
+          ? '保存失败，点击重试'
+          : '立即保存到本机';
   const exportTitle = exporting
     ? '正在导出…'
     : exportFeedback === 'done'
@@ -1119,15 +1180,37 @@ export default function App() {
             </button>
           </div>
 
-          <button
-            type="button"
-            className={`bottom-button copy-button ${copied ? 'is-copied' : ''}`}
-            aria-label="复制 Markdown 原稿"
-            title={copied ? '已复制 Markdown 原稿' : '复制 Markdown 原稿'}
-            onClick={() => void handleCopy()}
-          >
-            {copied ? <CheckIcon /> : <CopyIcon />}
-          </button>
+          <div className="dock-right">
+            <button
+              type="button"
+              className={`bottom-button save-button is-${saveFeedback}`}
+              aria-label="保存笔记"
+              aria-busy={saveFeedback === 'saving'}
+              title={saveTitle}
+              disabled={!draft.meta || saveFeedback === 'saving'}
+              data-save-feedback={saveFeedback}
+              onClick={() => void handleSave()}
+            >
+              {saveFeedback === 'saving' ? (
+                <span className="button-spinner" aria-hidden="true" />
+              ) : saveFeedback === 'saved' ? (
+                <CheckIcon />
+              ) : saveFeedback === 'error' ? (
+                <AlertIcon size={19} />
+              ) : (
+                <SaveIcon />
+              )}
+            </button>
+            <button
+              type="button"
+              className={`bottom-button copy-button ${copied ? 'is-copied' : ''}`}
+              aria-label="复制 Markdown 原稿"
+              title={copied ? '已复制 Markdown 原稿' : '复制 Markdown 原稿'}
+              onClick={() => void handleCopy()}
+            >
+              {copied ? <CheckIcon /> : <CopyIcon />}
+            </button>
+          </div>
         </div>
       </main>
 

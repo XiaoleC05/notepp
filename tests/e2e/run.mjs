@@ -186,7 +186,7 @@ try {
   // New note, long content, live Markdown and autosave.
   await page.locator('button[aria-label="新建笔记"]').click();
   await page.waitForTimeout(520);
-  const noteContent = [
+  let noteContent = [
     '# 周二的记录',
     '',
     '把 **重要的事** 写下来，然后 *轻轻放下*。',
@@ -361,6 +361,79 @@ try {
   assert.ok(Math.abs(editor.scrollTop - beforeQuickWheel - 450) <= 5, `wheel after click moved reading scrollTop by ${editor.scrollTop - beforeQuickWheel}`);
   check('wheel right after a reading click cancels the pending recenter and keeps scrolling', `delta=${editor.scrollTop - beforeQuickWheel} mode=${editor.mode}`);
 
+  // Explicit save sits beside copy in the bottom-right dock and flushes before the autosave debounce.
+  const saveButton = page.locator('button[aria-label="保存笔记"]');
+  const dockGeometry = await page.evaluate(() => {
+    const box = (selector) => {
+      const element = document.querySelector(selector);
+      if (!element) return null;
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+    };
+    return { save: box('.save-button'), copy: box('.copy-button'), width: innerWidth, height: innerHeight };
+  });
+  assert.ok(dockGeometry.save && dockGeometry.copy, 'save and copy buttons both render');
+  assert.ok(dockGeometry.save.left > dockGeometry.width / 2 && dockGeometry.save.top > dockGeometry.height - 90, `save button is bottom-right: ${JSON.stringify(dockGeometry.save)}`);
+  assert.ok(dockGeometry.save.bottom <= dockGeometry.height - 12, 'save button stays inside the window');
+  assert.ok(dockGeometry.copy.left > dockGeometry.save.right && dockGeometry.copy.right > dockGeometry.width - 70, 'copy remains to the right of save in the bottom-right corner');
+  assert.equal(await saveButton.isEnabled(), true);
+  assert.equal(await saveButton.getAttribute('data-save-feedback'), 'idle');
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(250);
+  const saveMarker = '\n\n手动保存按钮写入：远山回声留在这里。';
+  const bodyBeforeSave = noteContent;
+  await page.keyboard.insertText(saveMarker);
+  noteContent += saveMarker;
+  assert.equal(parseNoteFile(fs.readFileSync(todayPath, 'utf8')).body, bodyBeforeSave, 'typed marker is still waiting for the debounce before Save is clicked');
+  await saveButton.click();
+  await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'saved');
+  const flushedFile = parseNoteFile(fs.readFileSync(todayPath, 'utf8'));
+  assert.equal(flushedFile.body, noteContent, 'Save click wrote the pending marker immediately');
+  assert.equal(flushedFile.fields.id, todaySummary.id);
+  assert.ok(new Date(flushedFile.fields.updatedAt).getTime() >= new Date(savedFile.fields.updatedAt).getTime());
+  // Later exports must carry the timestamp of the explicit save, not the first autosave.
+  todaySummary.updatedAt = flushedFile.fields.updatedAt;
+  assert.equal(await saveButton.getAttribute('aria-busy'), 'false');
+  assert.equal(await saveButton.getAttribute('title'), '已保存到本机');
+  assert.equal(await saveButton.evaluate((element) => element.classList.contains('is-saved')), true);
+  await page.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved');
+  await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'idle', null, { timeout: 3000 });
+  const beforeCleanSave = fs.readFileSync(todayPath, 'utf8');
+  await saveButton.click();
+  await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'saved');
+  assert.equal(fs.readFileSync(todayPath, 'utf8'), beforeCleanSave, 'explicit save with nothing pending confirms without rewriting the file');
+  check('bottom-right save button flushes pending edits before autosave and confirms saved', `save=${Math.round(dockGeometry.save.left)}..${Math.round(dockGeometry.save.right)} copy=${Math.round(dockGeometry.copy.left)}..${Math.round(dockGeometry.copy.right)} chars=${noteContent.length}`);
+
+  // A blocked write must report failure instead of a check mark, then succeed on retry with the same dirty note.
+  const backupTodayPath = `${todayPath}.e2e-backup`;
+  fs.renameSync(todayPath, backupTodayPath);
+  fs.mkdirSync(todayPath);
+  fs.writeFileSync(path.join(todayPath, 'blocker'), 'x', 'utf8');
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(250);
+  const blockedMarker = '\n\n写入受阻的内容不能假装已保存，恢复写入后应当完整落盘并再次显示已保存。';
+  await page.keyboard.insertText(blockedMarker);
+  noteContent += blockedMarker;
+  await saveButton.click();
+  await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'error', null, { timeout: 5000 });
+  assert.equal(await saveButton.getAttribute('title'), '保存失败，点击重试');
+  assert.equal(await saveButton.getAttribute('aria-busy'), 'false');
+  assert.equal(await saveButton.isEnabled(), true, 'failed save can be retried');
+  assert.equal(await saveButton.evaluate((element) => element.classList.contains('is-error')), true);
+  assert.match(await page.locator('.error-pill').innerText(), /保存失败/);
+  assert.equal(fs.readFileSync(backupTodayPath, 'utf8').includes(blockedMarker), false, 'blocked write did not reach the previous file');
+  fs.rmSync(todayPath, { recursive: true, force: true });
+  fs.renameSync(backupTodayPath, todayPath);
+  await saveButton.click();
+  await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'saved');
+  const retriedFile = parseNoteFile(fs.readFileSync(todayPath, 'utf8'));
+  assert.equal(retriedFile.body, noteContent, 'retry wrote the still-dirty edit after the path recovered');
+  todaySummary.updatedAt = retriedFile.fields.updatedAt;
+  assert.equal(await page.locator('.error-pill').count(), 0, 'successful retry dismisses the save error banner');
+  check('save button reports a blocked write and retries the dirty note successfully', `chars=${noteContent.length}`);
+
   // Copy copies raw Markdown (markers intact).
   await page.locator('button[aria-label="复制 Markdown 原稿"]').click();
   await page.waitForTimeout(120);
@@ -533,7 +606,10 @@ try {
   assert.equal(await page.locator('.note-row').count(), countBeforeBlank);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(220);
-  check('a new blank note stays out of history');
+  assert.equal(await page.locator('button[aria-label="保存笔记"]').isDisabled(), true, 'blank draft cannot be saved to a new file');
+  assert.equal(await page.locator('button[aria-label="保存笔记"]').getAttribute('title'), '空白草稿没有可保存的内容');
+  assert.equal(fs.existsSync(path.join(notesDir, `${todaySummary.id}.md`)), true);
+  check('a new blank note stays out of history and disables explicit save');
 
   // Narrow and wide layout sanity.
   await page.locator('button[aria-label="历史笔记"]').click();

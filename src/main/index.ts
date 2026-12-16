@@ -481,9 +481,7 @@ function registerIpc(): void {
     }
     return noteService.change(payload.id, payload.content);
   });
-  ipcMain.handle('notes:flush', () => {
-    noteService.flushAllSync();
-  });
+  ipcMain.handle('notes:flush', () => noteService.flushAllSync());
   ipcMain.handle('notes:set-title', (_event, payload: { id?: string; title?: string }) => {
     if (!payload || typeof payload.id !== 'string' || typeof payload.title !== 'string') {
       throw new Error('无效的标题数据');

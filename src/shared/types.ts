@@ -33,6 +33,11 @@ export interface NoteChangeResult {
   created: boolean;
 }
 
+export interface NoteFlushResult {
+  saved: string[];
+  failed: string[];
+}
+
 export interface Settings {
   defaultExportFormat: ExportFormat;
 }

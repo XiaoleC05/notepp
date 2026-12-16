@@ -75,6 +75,15 @@ export function MicIcon({ size = 19, className }: IconProps) {
   );
 }
 
+export function SaveIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M6.1 4h9.3l3.3 3.3v11.2c0 .8-.7 1.5-1.5 1.5H6.1c-.8 0-1.5-.7-1.5-1.5V5.5c0-.8.7-1.5 1.5-1.5Z" />
+      <path d="M7.9 4v4.6h6.3V4M8 20v-5.8h8V20" />
+    </svg>
+  );
+}
+
 export function CopyIcon({ size = 19, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">

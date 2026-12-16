@@ -209,6 +209,35 @@ describe('NoteService', () => {
     reopened.dispose();
   });
 
+  it('returns structured flush results and retries a dirty note after a write failure', () => {
+    const dir = tempDir();
+    const service = new NoteService(dir, { debounceMs: 60_000 });
+    expect(service.change(ID_A, '# 手动保存\n\n第一次写入')).toMatchObject({ created: true });
+    expect(service.flushAllSync()).toEqual({ saved: [ID_A], failed: [] });
+
+    const filePath = path.join(dir, 'notes', `${ID_A}.md`);
+    fs.unlinkSync(filePath);
+    fs.mkdirSync(filePath);
+    fs.writeFileSync(path.join(filePath, 'blocker'), 'x', 'utf8');
+    service.change(ID_A, '# 手动保存\n\n失败后仍待写入');
+    const errors: string[] = [];
+    service.on('save-error', (message: string) => errors.push(message));
+
+    const failed = service.flushAllSync();
+    expect(failed.saved).toEqual([]);
+    expect(failed.failed).toHaveLength(1);
+    expect(failed.failed[0]).toMatch(/^保存失败：/);
+    expect(errors).toEqual(failed.failed);
+    expect(service.get(ID_A)?.content).toContain('失败后仍待写入');
+    expect(fs.readdirSync(path.join(dir, 'notes')).filter((name) => name.endsWith('.tmp'))).toEqual([]);
+
+    fs.rmSync(filePath, { recursive: true, force: true });
+    expect(service.flushAllSync()).toEqual({ saved: [ID_A], failed: [] });
+    expect(fs.readFileSync(filePath, 'utf8')).toContain('失败后仍待写入');
+    expect(service.flushAllSync()).toEqual({ saved: [], failed: [] });
+    service.dispose();
+  });
+
   it('keeps the note searchable when its file cannot be removed', () => {
     const dir = tempDir();
     const service = new NoteService(dir);
