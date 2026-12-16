@@ -152,8 +152,8 @@ npm run dist                # 生成 NSIS 安装包 release/notepp-Setup-1.0.0.e
 | 检查 | 结果 |
 | --- | --- |
 | TypeScript 严格检查 | 通过 |
-| 单元/集成测试 | 38 / 38 |
-| 核心 Electron 端到端 | 17 / 17 |
+| 单元/集成测试 | 39 / 39 |
+| 核心 Electron 端到端 | 29 / 29 |
 | 标题输入 Electron 端到端 | 7 / 7 |
 | 历史笔记编辑与删除 Electron 端到端 | 14 / 14 |
 | 真实系统鼠标窗口验收 | 5 / 5 |
