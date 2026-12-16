@@ -1,0 +1,127 @@
+interface IconProps {
+  size?: number;
+  className?: string;
+}
+
+export function LogoGlyph({ size = 22, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
+      <rect x="2" y="2" width="60" height="60" rx="18" fill="#1D1D1F" />
+      <path
+        d="M18.5 44V25.5c0-2.5 1.9-4.4 4.2-4.4 2.2 0 3.8 1.6 4 3.8v2.6c1.6-3.8 5.2-6.4 9.7-6.4 5.5 0 8.8 3.5 8.8 9.5V44"
+        fill="none"
+        stroke="#F8F5EF"
+        strokeWidth="5.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="46.2" cy="19.8" r="4.3" fill="#6B97FF" />
+    </svg>
+  );
+}
+
+const strokeProps = {
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.65,
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+};
+
+export function ExportIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M12 15.5V3.8" />
+      <path d="M8 7.6 12 3.6l4 4" />
+      <path d="M5 12.2v5.3c0 1.3.9 2.2 2.2 2.2h9.6c1.3 0 2.2-.9 2.2-2.2v-5.3" />
+    </svg>
+  );
+}
+
+export function HistoryIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <rect x="6.2" y="3.8" width="13.6" height="11.4" rx="3" />
+      <path d="M4.2 8.1c-.9.5-1.4 1.4-1.4 2.7v5.6c0 2.1 1.4 3.6 3.6 3.6h7.2c1.2 0 2.2-.4 2.7-1.3" />
+      <path d="M9.4 7.5h7.2M9.4 11.4h4.7" />
+    </svg>
+  );
+}
+
+export function SettingsIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M5 7.2h8.1M17.3 7.2H19M5 16.8h1.7M10.8 16.8H19" />
+      <circle cx="15.2" cy="7.2" r="2.1" />
+      <circle cx="8.7" cy="16.8" r="2.1" />
+    </svg>
+  );
+}
+
+export function PlusIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M12 5.2v13.6M5.2 12h13.6" />
+    </svg>
+  );
+}
+
+export function MicIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <rect x="8.7" y="3.4" width="6.6" height="10.7" rx="3.3" />
+      <path d="M5.8 11.6v.7a6.2 6.2 0 0 0 12.4 0v-.7M12 18.5v2.1M8.8 20.6h6.4" />
+    </svg>
+  );
+}
+
+export function CopyIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <rect x="8.2" y="8.2" width="11.5" height="11.5" rx="3" />
+      <path d="M15.6 8.2V7.5c0-1.9-1.3-3.2-3.2-3.2H7.5C5.6 4.3 4.3 5.6 4.3 7.5v4.9c0 1.9 1.3 3.2 3.2 3.2h.7" />
+    </svg>
+  );
+}
+
+export function CheckIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="m5.2 12.4 4.3 4.3 9.3-9.4" />
+    </svg>
+  );
+}
+
+export function SearchIcon({ size = 17, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <circle cx="10.8" cy="10.8" r="5.9" />
+      <path d="m15.2 15.2 4.2 4.2" />
+    </svg>
+  );
+}
+
+export function CloseIcon({ size = 15, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="m6.5 6.5 11 11M17.5 6.5l-11 11" />
+    </svg>
+  );
+}
+
+export function PinIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M9 4.5h6l-.7 5.2 3.2 3.2H6.5l3.2-3.2L9 4.5ZM12 12.9v6.6" />
+    </svg>
+  );
+}
+
+export function AlertIcon({ size = 18, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M12 7.5v5.3M12 16.3h.01" />
+    </svg>
+  );
+}

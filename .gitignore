@@ -1,0 +1,23 @@
+# Build output
+node_modules/
+dist/
+dist-electron/
+release/
+*.tsbuildinfo
+
+# Local installs, shortcuts, test profiles and user notes
+app/
+data/
+artifacts/
+resources/runtime/
+
+# Bundled offline speech runtime: large binaries, not source
+vendor/asr/
+
+# Secrets and local tooling
+.env
+.env.*
+*.key
+*.pem
+.DS_Store
+Thumbs.db

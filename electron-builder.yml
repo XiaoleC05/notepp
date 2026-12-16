@@ -1,0 +1,48 @@
+appId: com.notepp.desktop
+productName: note++
+artifactName: notepp-Setup-${version}.${ext}
+copyright: Copyright © 2026 note++
+npmRebuild: false
+asar: true
+compression: maximum
+electronDist: node_modules/electron/dist
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/renderer/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: resources/tray-32.png
+    to: assets/tray-32.png
+  - from: resources/icon.png
+    to: assets/icon.png
+  - from: asr/worker.py
+    to: runtime/asr/worker.py
+  - from: vendor/asr/site-packages
+    to: runtime/vendor/asr/site-packages
+  - from: vendor/asr/models/Qwen3-ASR-0.6B-Q8_0.gguf
+    to: runtime/vendor/asr/models/Qwen3-ASR-0.6B-Q8_0.gguf
+  - from: artifacts/packaging/python-embed
+    to: runtime/python-embed
+  - from: artifacts/asr/licenses
+    to: runtime/licenses
+win:
+  executableName: notepp
+  icon: resources/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: note++
+  uninstallDisplayName: note++
+  installerIcon: resources/icon.ico
+  uninstallerIcon: resources/icon.ico
+  deleteAppDataOnUninstall: false
