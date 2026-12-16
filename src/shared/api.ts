@@ -25,6 +25,7 @@ export type VoiceBusEvent =
 export interface NoteppApi {
   notes: {
     change(id: string, content: string): Promise<NoteChangeResult>;
+    setTitle(id: string, title: string): Promise<NoteChangeResult>;
     flush(): Promise<void>;
     list(): Promise<NoteSummary[]>;
     search(query: string): Promise<NoteSummary[]>;

@@ -1,10 +1,11 @@
 import type { Note } from './types';
-import { deriveTitle, UNTITLED } from './title';
+import { deriveTitle } from './title';
 import { toLocalIso } from './time';
 
 export interface NoteFrontmatter {
   id?: string;
   title?: string;
+  titleExplicit?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -14,6 +15,7 @@ export function serializeNoteFile(note: Note): string {
     '---',
     `id: ${JSON.stringify(note.id)}`,
     `title: ${JSON.stringify(note.title)}`,
+    `titleExplicit: ${note.title.trim().length > 0}`,
     `createdAt: ${JSON.stringify(note.createdAt)}`,
     `updatedAt: ${JSON.stringify(note.updatedAt)}`,
     '---',
@@ -48,7 +50,9 @@ export function parseFrontmatter(raw: string): { data: NoteFrontmatter; body: st
     if (!item) continue;
     const key = item[1];
     const value = parseYamlScalar(item[2]);
-    if (key === 'id' || key === 'title' || key === 'createdAt' || key === 'updatedAt') {
+    if (key === 'titleExplicit') {
+      data.titleExplicit = value === 'true';
+    } else if (key === 'id' || key === 'title' || key === 'createdAt' || key === 'updatedAt') {
       data[key] = value;
     }
   }
@@ -67,9 +71,20 @@ export function parseNoteFile(raw: string, options: ParseNoteFileOptions): Note 
   const createdAt = data.createdAt || fallbackTimestamp;
   const updatedAt = data.updatedAt || createdAt;
   const content = body.replace(/^\r?\n/, '');
+  const derived = deriveTitle(content);
+  let title = '';
+  if (typeof data.titleExplicit === 'boolean') {
+    title = data.titleExplicit ? (data.title ?? '') : '';
+  } else if (typeof data.title === 'string') {
+    // Old note++ files stored an auto-derived title. Only preserve legacy
+    // titles that differ from the first body line (external/custom files).
+    title = data.title.trim() && data.title !== derived ? data.title : '';
+  } else if (options.fallbackTitle && options.fallbackTitle !== derived) {
+    title = options.fallbackTitle;
+  }
   return {
     id: data.id || options.fallbackId,
-    title: data.title || options.fallbackTitle || deriveTitle(content) || UNTITLED,
+    title,
     createdAt,
     updatedAt,
     content,

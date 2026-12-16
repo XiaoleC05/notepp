@@ -33,3 +33,9 @@ export function deriveTitle(content: string): string {
   }
   return UNTITLED;
 }
+
+/** Explicit title wins; otherwise fall back to the first body line. */
+export function displayTitle(title: string | null | undefined, content: string): string {
+  const explicit = (title ?? '').replace(/\s+/g, ' ').trim();
+  return explicit || deriveTitle(content) || UNTITLED;
+}

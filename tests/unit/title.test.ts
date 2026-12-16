@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deriveTitle, UNTITLED } from '../../src/shared/title';
+import { deriveTitle, displayTitle, UNTITLED } from '../../src/shared/title';
 
 describe('note title derivation', () => {
   it('uses the first meaningful line and strips markdown decoration', () => {
@@ -19,5 +19,13 @@ describe('note title derivation', () => {
     const title = deriveTitle('长'.repeat(60));
     expect(Array.from(title)).toHaveLength(49);
     expect(title.endsWith('…')).toBe(true);
+  });
+});
+
+describe('displayTitle', () => {
+  it('prefers a non-empty explicit title over the body fallback', () => {
+    expect(displayTitle('  自定义   标题  ', '# 正文首行\n\n正文')).toBe('自定义 标题');
+    expect(displayTitle('', '# 正文首行\n\n正文')).toBe('正文首行');
+    expect(displayTitle('   ', '')).toBe(UNTITLED);
   });
 });

@@ -17,6 +17,7 @@ import type {
 } from '../shared/types';
 import { EXPORT_FORMATS } from '../shared/types';
 import { formatDuration, formatGroupLabel, formatMinute, localDayKey } from '../shared/time';
+import { displayTitle } from '../shared/title';
 import type { VoiceBusEvent, WindowRuntimeState } from '../shared/api';
 import { MarkdownEditor, type MarkdownEditorHandle } from './editor/MarkdownEditor';
 import {
@@ -37,6 +38,7 @@ import { startMicCapture, type MicCaptureHandle } from './lib/mic';
 interface Draft {
   id: string;
   meta: NoteSummary | null;
+  title: string;
   content: string;
 }
 
@@ -62,13 +64,14 @@ function newNoteId(): string {
 }
 
 function emptyDraft(): Draft {
-  return { id: newNoteId(), meta: null, content: '' };
+  return { id: newNoteId(), meta: null, title: '', content: '' };
 }
 
 function draftFromNote(note: Note): Draft {
   return {
     id: note.id,
-    meta: { id: note.id, title: note.title, createdAt: note.createdAt, updatedAt: note.updatedAt },
+    meta: { id: note.id, title: displayTitle(note.title, note.content), createdAt: note.createdAt, updatedAt: note.updatedAt },
+    title: note.title,
     content: note.content,
   };
 }
@@ -283,6 +286,7 @@ export default function App() {
   const [voiceSeconds, setVoiceSeconds] = useState(0);
 
   const editorRef = useRef<MarkdownEditorHandle | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const errorTimerRef = useRef<number | null>(null);
   const savedTimerRef = useRef<number | null>(null);
@@ -291,6 +295,7 @@ export default function App() {
   const changeSeqRef = useRef(0);
   const searchSeqRef = useRef(0);
   const transitioningRef = useRef(false);
+  const pendingFocusRef = useRef<'title' | 'editor' | null>(null);
   const focusSearchRef = useRef(false);
   const exportingRef = useRef(false);
   const copiedRef = useRef(false);
@@ -446,6 +451,8 @@ export default function App() {
         if (list.length > 0) {
           const note = await window.notepp.notes.get(list[0].id);
           if (note) nextDraft = draftFromNote(note);
+        } else {
+          pendingFocusRef.current = 'title';
         }
         if (disposed) return;
         draftRef.current = nextDraft;
@@ -546,6 +553,36 @@ export default function App() {
     });
   }, [notifyError]);
 
+  const handleTitleChange = useCallback((next: string) => {
+    const previous = draftRef.current;
+    if (previous.title === next) return;
+    const id = previous.id;
+    draftRef.current = { ...previous, title: next };
+    setDraft((current) => (current.id === id ? { ...current, title: next } : current));
+    setSaveState('saving');
+    const sequence = ++changeSeqRef.current;
+    void window.notepp.notes.setTitle(id, next).then((result) => {
+      if (sequence !== changeSeqRef.current) return;
+      if (draftRef.current.id !== id) return;
+      setDraft((current) => (current.id === id ? { ...current, meta: result.summary } : current));
+    }).catch((error) => {
+      setSaveState('error');
+      notifyError(`保存标题失败：${errorMessage(error)}`);
+    });
+  }, [notifyError]);
+
+  useEffect(() => {
+    if (booting) return;
+    const target = pendingFocusRef.current;
+    if (!target) return;
+    pendingFocusRef.current = null;
+    const frame = requestAnimationFrame(() => {
+      if (target === 'title') titleInputRef.current?.focus();
+      else editorRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editorKey, booting]);
+
   const transitionTo = useCallback(async (builder: () => Draft): Promise<boolean> => {
     if (transitioningRef.current) return false;
     transitioningRef.current = true;
@@ -580,6 +617,7 @@ export default function App() {
       await stopVoiceRef.current();
       await waitForVoiceIdle(1800);
     }
+    pendingFocusRef.current = 'title';
     await transitionTo(() => emptyDraft());
   }, [transitionTo, voiceStatus.status, waitForVoiceIdle]);
 
@@ -624,6 +662,7 @@ export default function App() {
         return;
       }
       const next = draftFromNote(note);
+      pendingFocusRef.current = null;
       await transitionTo(() => next);
     } catch (error) {
       notifyError(`打开笔记失败：${errorMessage(error)}`);
@@ -646,7 +685,7 @@ export default function App() {
     if (exportingRef.current) return;
     setExportMenuOpen(false);
     const current = draftRef.current;
-    if (!current.meta || current.content.trim().length === 0) {
+    if (!current.meta || (current.title.trim().length === 0 && current.content.trim().length === 0)) {
       setExportFeedback('empty');
       if (exportTimerRef.current) window.clearTimeout(exportTimerRef.current);
       exportTimerRef.current = window.setTimeout(() => setExportFeedback('idle'), 1000);
@@ -792,12 +831,12 @@ export default function App() {
 
   const topbarDrag = useWindowDrag();
   const groupedHistory = useMemo(() => groupHistory(historyItems, new Date(nowTick)), [historyItems, nowTick]);
-  const compactTitle = draft.meta?.title ?? (draft.content.trim() ? '未命名笔记' : 'note++');
+  const compactTitle = draft.meta?.title ?? (draft.title.trim() || draft.content.trim() ? '未命名笔记' : 'note++');
 
   const micRecording = micActive || voiceStatus.status === 'recording';
   const micFinishing = voiceStatus.status === 'finishing' && !micActive;
   const micDisabled = micPreparing || voiceStatus.status === 'loading' || voiceStatus.status === 'error' || micFinishing;
-  const hasExportableNote = !!draft.meta && draft.content.trim().length > 0;
+  const hasExportableNote = !!draft.meta && (draft.title.trim().length > 0 || draft.content.trim().length > 0);
   const exportTitle = exporting
     ? '正在导出…'
     : exportFeedback === 'done'
@@ -901,13 +940,35 @@ export default function App() {
         <div className="editor-viewport">
           <div className={`editor-stage phase-${editorPhase}`}>
             {!booting && (
-              <MarkdownEditor
-                key={editorKey}
-                ref={editorRef}
-                initialDoc={draft.content}
-                onChange={handleContentChange}
-                autoFocus={!overlay && !exportMenuOpen && !windowState.compact}
-              />
+              <>
+                <div className="title-row">
+                  <input
+                    ref={titleInputRef}
+                    className="title-input"
+                    type="text"
+                    value={draft.title}
+                    onChange={(event) => handleTitleChange(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                        event.preventDefault();
+                        editorRef.current?.focus();
+                      }
+                    }}
+                    placeholder="添加标题…"
+                    aria-label="笔记标题"
+                    maxLength={120}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </div>
+                <MarkdownEditor
+                  key={editorKey}
+                  ref={editorRef}
+                  initialDoc={draft.content}
+                  onChange={handleContentChange}
+                  autoFocus={!overlay && !exportMenuOpen && !windowState.compact}
+                />
+              </>
             )}
           </div>
         </div>

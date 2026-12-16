@@ -2,13 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { ExportFormat, Note } from '../../shared/types';
 import { formatMinute, timestampSlug } from '../../shared/time';
-import { UNTITLED } from '../../shared/title';
+import { displayTitle, UNTITLED } from '../../shared/title';
 import { plainTextFromMarkdown } from './convert';
 
 export function buildMarkdownExport(note: Note): string {
+  const title = displayTitle(note.title, note.content);
   return [
     '---',
-    `title: ${JSON.stringify(note.title || UNTITLED)}`,
+    `title: ${JSON.stringify(title)}`,
     `createdAt: ${JSON.stringify(note.createdAt)}`,
     `updatedAt: ${JSON.stringify(note.updatedAt)}`,
     '---',
@@ -18,8 +19,9 @@ export function buildMarkdownExport(note: Note): string {
 }
 
 export function buildTxtExport(note: Note): string {
+  const title = displayTitle(note.title, note.content);
   const header = [
-    note.title || UNTITLED,
+    title,
     `创建时间：${formatMinute(note.createdAt)}`,
     `最后修改：${formatMinute(note.updatedAt)}`,
   ].join('\n');
@@ -43,7 +45,7 @@ export function sanitizeFileStem(title: string): string {
 export function suggestedFileName(note: Note, format: ExportFormat): string {
   const updated = new Date(note.updatedAt);
   const slug = Number.isNaN(updated.getTime()) ? timestampSlug() : timestampSlug(updated);
-  return `${sanitizeFileStem(note.title)}-${slug}.${format}`;
+  return `${sanitizeFileStem(displayTitle(note.title, note.content))}-${slug}.${format}`;
 }
 
 export function uniqueFilePath(directory: string, fileName: string): string {

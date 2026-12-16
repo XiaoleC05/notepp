@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseNoteFile, serializeNoteFile } from '../shared/markdown-file';
-import { deriveTitle, UNTITLED } from '../shared/title';
+import { displayTitle } from '../shared/title';
 import { toLocalIso } from '../shared/time';
 import type { Note, NoteChangeResult, NoteSummary } from '../shared/types';
 
@@ -11,7 +11,7 @@ export const NOTE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{7,63}$/;
 function toSummary(note: Note): NoteSummary {
   return {
     id: note.id,
-    title: note.title,
+    title: displayTitle(note.title, note.content),
     createdAt: note.createdAt,
     updatedAt: note.updatedAt,
   };
@@ -120,7 +120,6 @@ export class NoteService extends EventEmitter {
         if (!NOTE_ID_PATTERN.test(note.id)) {
           note.id = NOTE_ID_PATTERN.test(fallbackId) ? fallbackId : `legacy-${Buffer.from(name).toString('hex').slice(0, 24)}`;
         }
-        if (!note.title || note.title === UNTITLED) note.title = deriveTitle(note.content) || UNTITLED;
         if (!this.notes.has(note.id)) this.notes.set(note.id, note);
       } catch (error) {
         this.emit('save-error', `无法加载 ${name}：${(error as Error).message}`);
@@ -149,7 +148,7 @@ export class NoteService extends EventEmitter {
       const timestamp = toLocalIso(this.now());
       const note: Note = {
         id,
-        title: deriveTitle(content),
+        title: '',
         createdAt: timestamp,
         updatedAt: timestamp,
         content,
@@ -163,7 +162,37 @@ export class NoteService extends EventEmitter {
       return { summary: toSummary(existing), created: false };
     }
     existing.content = content;
-    existing.title = deriveTitle(content);
+    existing.updatedAt = toLocalIso(this.now());
+    this.dirty.add(id);
+    this.scheduleSave();
+    return { summary: toSummary(existing), created: false };
+  }
+
+  setTitle(id: string, title: string): NoteChangeResult {
+    if (!NOTE_ID_PATTERN.test(id)) throw new Error('无效的笔记编号');
+    if (typeof title !== 'string') throw new Error('无效的笔记标题');
+    const cleaned = title.replace(/[\r\n]+/g, ' ').slice(0, 200);
+    const explicit = cleaned.trim().length > 0 ? cleaned : '';
+    const existing = this.notes.get(id);
+    if (!existing) {
+      if (!explicit) return { summary: null, created: false };
+      const timestamp = toLocalIso(this.now());
+      const note: Note = {
+        id,
+        title: explicit,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        content: '',
+      };
+      this.notes.set(id, note);
+      this.dirty.add(id);
+      this.scheduleSave();
+      return { summary: toSummary(note), created: true };
+    }
+    if (existing.title === explicit) {
+      return { summary: toSummary(existing), created: false };
+    }
+    existing.title = explicit;
     existing.updatedAt = toLocalIso(this.now());
     this.dirty.add(id);
     this.scheduleSave();
@@ -203,7 +232,7 @@ export class NoteService extends EventEmitter {
     const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
     const matching = Array.from(this.notes.values()).filter((note) => {
       if (terms.length === 0) return true;
-      const haystack = `${note.title}\n${note.content}`.toLocaleLowerCase();
+      const haystack = `${displayTitle(note.title, note.content)}\n${note.content}`.toLocaleLowerCase();
       return terms.every((term) => haystack.includes(term));
     });
     return sortByUpdated(matching).map(toSummary);
@@ -220,11 +249,11 @@ export class NoteService extends EventEmitter {
   }
 
   /** Seed imported or test notes; uses the same time/title rules as live editing. */
-  seed(id: string, content: string, createdAt: string, updatedAt = createdAt): void {
+  seed(id: string, content: string, createdAt: string, updatedAt = createdAt, title = ''): void {
     if (!NOTE_ID_PATTERN.test(id)) throw new Error('无效的笔记编号');
     const note: Note = {
       id,
-      title: deriveTitle(content),
+      title,
       createdAt,
       updatedAt,
       content,

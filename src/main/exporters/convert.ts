@@ -1,7 +1,7 @@
 import { marked } from 'marked';
 import type { Note } from '../../shared/types';
 import { formatMinute } from '../../shared/time';
-import { UNTITLED } from '../../shared/title';
+import { displayTitle } from '../../shared/title';
 
 type AnyToken = Record<string, any> & { type?: string };
 
@@ -297,7 +297,7 @@ const PRINT_CSS = `
 `;
 
 export function buildPrintableHtml(note: Note): string {
-  const safeTitle = note.title || UNTITLED;
+  const safeTitle = displayTitle(note.title, note.content);
   const body = markdownToSafeHtml(note.content) || '<p class="empty">这则笔记没有正文。</p>';
   const createdAt = formatMinute(note.createdAt);
   const updatedAt = formatMinute(note.updatedAt);

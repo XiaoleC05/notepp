@@ -36,6 +36,32 @@ describe('Markdown note files', () => {
     expect(parsed).toEqual(note);
     expect(parseFrontmatter(raw).data.title).toBe('标题：测试');
   });
+
+  it('round-trips automatic titles and recognizes legacy note++ titles', () => {
+    const autoNote = {
+      id: ID_A,
+      title: '',
+      createdAt: '2026-12-17T02:00:00.000+08:00',
+      updatedAt: '2026-12-17T02:07:00.000+08:00',
+      content: '# 自动标题\n\n正文',
+    };
+    const raw = serializeNoteFile(autoNote);
+    expect(raw).toContain('titleExplicit: false');
+    expect(parseNoteFile(raw, { fallbackId: ID_B })).toEqual(autoNote);
+
+    const legacy = parseNoteFile(
+      ['---', 'title: "旧版自动标题"', '---', '', '旧版自动标题', '', '正文'].join('\n'),
+      { fallbackId: ID_B },
+    );
+    expect(legacy.title).toBe('');
+    expect(legacy.content).toContain('正文');
+
+    const custom = parseNoteFile(
+      ['---', 'title: "外部自定义标题"', '---', '', '旧版自动标题', '', '正文'].join('\n'),
+      { fallbackId: ID_B },
+    );
+    expect(custom.title).toBe('外部自定义标题');
+  });
 });
 
 describe('NoteService', () => {
@@ -86,6 +112,35 @@ describe('NoteService', () => {
     reopened.dispose();
   });
 
+  it('saves a title-only note and keeps explicit titles while editing the body', () => {
+    const dir = tempDir();
+    let clock = new Date(2026, 11, 17, 2, 10, 0);
+    const service = new NoteService(dir, { now: () => clock, debounceMs: 10_000 });
+    expect(service.setTitle(ID_A, '   ')).toEqual({ summary: null, created: false });
+
+    const created = service.setTitle(ID_A, ' 第一版标题 ');
+    expect(created.created).toBe(true);
+    expect(created.summary?.title).toBe('第一版标题');
+    expect(service.get(ID_A)?.content).toBe('');
+    service.flushAllSync();
+    expect(fs.readFileSync(path.join(dir, 'notes', `${ID_A}.md`), 'utf8')).toContain('titleExplicit: true');
+
+    clock = new Date(2026, 11, 17, 2, 11, 0);
+    expect(service.change(ID_A, '# 正文首行\n\n正文').summary?.title).toBe('第一版标题');
+    clock = new Date(2026, 11, 17, 2, 12, 0);
+    expect(service.setTitle(ID_A, '改名').summary?.title).toBe('改名');
+    expect(service.setTitle(ID_A, '').summary?.title).toBe('正文首行');
+    expect(service.get(ID_A)?.title).toBe('');
+    clock = new Date(2026, 11, 17, 2, 13, 0);
+    expect(service.change(ID_A, '# 新的首行\n\n正文').summary?.title).toBe('新的首行');
+    service.dispose();
+
+    const reopened = new NoteService(dir);
+    expect(reopened.get(ID_A)?.title).toBe('');
+    expect(reopened.get(ID_A)?.content).toBe('# 新的首行\n\n正文');
+    reopened.dispose();
+  });
+
   it('emits saved after an atomic flush and keeps data if a late debounce never fires', () => {
     const dir = tempDir();
     const service = new NoteService(dir, { debounceMs: 60_000 });
@@ -106,7 +161,8 @@ describe('NoteService', () => {
     fs.writeFileSync(path.join(notes, `${ID_A}.md`), '# 旧笔记\n\n没有 frontmatter', 'utf8');
     const service = new NoteService(dir);
     const note = service.get(ID_A);
-    expect(note?.title).toBe('旧笔记');
+    expect(note?.title).toBe('');
+    expect(service.summary(ID_A)?.title).toBe('旧笔记');
     expect(note?.content).toContain('没有 frontmatter');
     expect(note?.createdAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     service.dispose();

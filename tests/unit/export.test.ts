@@ -57,6 +57,14 @@ describe('Markdown and plain-text exports', () => {
     expect(markdown.endsWith(note.content)).toBe(true);
   });
 
+  it('falls back to the derived body title when no explicit title exists', () => {
+    const autoNote: Note = { ...note, title: '', content: '# 自动生成的标题\n\n正文' };
+    expect(buildMarkdownExport(autoNote)).toContain('title: "自动生成的标题"');
+    expect(buildTxtExport(autoNote).startsWith('自动生成的标题')).toBe(true);
+    expect(buildPrintableHtml(autoNote)).toContain('自动生成的标题');
+    expect(suggestedFileName(autoNote, 'md')).toBe('自动生成的标题-20261217-0209.md');
+  });
+
   it('removes Markdown control markers and keeps readable text and timestamps', () => {
     const text = buildTxtExport(note);
     expect(text).toContain('创建时间：2026-12-17 02:03');

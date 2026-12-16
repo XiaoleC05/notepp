@@ -22,6 +22,7 @@ const initialState: WindowRuntimeState = {
 const api: NoteppApi = {
   notes: {
     change: (id, content) => ipcRenderer.invoke('notes:change', { id, content }),
+    setTitle: (id, title) => ipcRenderer.invoke('notes:set-title', { id, title }),
     flush: () => ipcRenderer.invoke('notes:flush'),
     list: () => ipcRenderer.invoke('notes:list'),
     search: (query) => ipcRenderer.invoke('notes:search', query),

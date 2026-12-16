@@ -16,7 +16,7 @@ import {
 } from 'docx';
 import type { Note } from '../../shared/types';
 import { formatMinute } from '../../shared/time';
-import { UNTITLED } from '../../shared/title';
+import { displayTitle } from '../../shared/title';
 
 type AnyToken = Record<string, any> & { type?: string };
 type InlineChild = TextRun | ExternalHyperlink;
@@ -323,7 +323,7 @@ function renderBlocks(tokens: AnyToken[], context: 'normal' | 'quote' = 'normal'
 
 export async function buildDocxBuffer(note: Note): Promise<Buffer> {
   const tokens = (await import('marked')).marked.lexer(note.content ?? '', { gfm: true }) as unknown as AnyToken[];
-  const title = note.title || UNTITLED;
+  const title = displayTitle(note.title, note.content);
   const created = formatMinute(note.createdAt);
   const updated = formatMinute(note.updatedAt);
   const metadataText = `创建于 ${created}  ·  最后修改于 ${updated}`;

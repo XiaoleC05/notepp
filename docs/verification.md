@@ -7,15 +7,18 @@
 | Check | Result | How to reproduce |
 | --- | --- | --- |
 | TypeScript strict check | Pass | `npm run typecheck` |
-| Unit and integration tests | 29 / 29 | `npm test` |
+| Unit and integration tests | 33 / 33 | `npm test` |
 | Core Electron E2E | 17 / 17 | `npm run test:e2e` |
+| Title-input Electron E2E | 7 / 7 | `npm run test:title` |
 | Real OS mouse window test | 5 / 5 | `npm run test:os-window` after `npm run build` |
 | Voice E2E with fake microphone | 3 / 3 | `npm run test:voice` (needs local ASR runtime below) |
 | Long-run speech soak | 120 / 120 requests, 119.2 audio minutes | `npm run test:soak` (needs local ASR runtime + audio) |
 | Packaged and installed smoke | Pass | `npm run test:packaged` after building/installing |
 | Path config | Pass | `npm test`, then the installed-path check described in the README |
 
-The core E2E covers: autosave and frontmatter timestamps, fixed upper-half text viewport, centred column, copy-exact Markdown, history drawer with day groups and title/date-only rows, body search, settings persistence, MD/TXT/PDF/DOCX export, blank-note exclusion, layout at three window sizes, native always-on-top, collapse to a 224 × 40 bar, restore, relaunch bounds, and closing while collapsed.
+The core E2E covers: autosave and frontmatter timestamps, fixed upper-half text viewport, centred column, copy-exact Markdown, history drawer with day groups and title/date-only rows, body search, settings persistence, MD/TXT/PDF/DOCX export, blank-note exclusion, layout at three window sizes, native always-on-top, collapse to a 224 × 40 bar, restore, relaunch bounds, and closing while collapsed. The title E2E covers: initial focus on the title input, title-only note creation, Enter-to-body handoff, explicit-title search, clearing back to the body-derived title, relaunch restoration, and title-only Markdown export. Legacy auto titles and old frontmatter round trips are covered by unit tests.
+
+The same 7 title checks also passed against the installed `app\notepp.exe` copy: set `NOTEPP_TITLE_EXE` to that executable before running `node tests/e2e/title.mjs`. The normal profile stayed untouched because the test uses an isolated temporary data directory.
 
 The real-mouse test uses Windows pointer input for: top-bar drag (+50, +30 px), right-edge resize (+65 px), bottom-edge resize (+45 px), inward resize below the threshold to collapse, and click-to-restore of the last expanded bounds.
 

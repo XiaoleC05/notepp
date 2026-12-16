@@ -50,7 +50,7 @@ const noteTheme = EditorView.theme(
       maxWidth: '560px',
       width: '100%',
       margin: '0 auto',
-      padding: '42px 34px 30px',
+      padding: '12px 34px 26px',
       minHeight: '100%',
       caretColor: 'var(--accent)',
       fontVariantLigatures: 'none',
