@@ -122,6 +122,52 @@ async function wheelEditor(targetPage, deltaY) {
   await targetPage.mouse.wheel(0, deltaY);
   await targetPage.waitForTimeout(450);
 }
+async function recordScrollMotion(targetPage, action, settleMs = 360) {
+  await targetPage.evaluate(() => {
+    const scroller = document.querySelector('.cm-scroller');
+    window.__motionTrace = [];
+    window.__sampleMotion = true;
+    const started = performance.now();
+    const sample = (now) => {
+      if (!window.__sampleMotion) return;
+      window.__motionTrace.push({ t: Math.round((now - started) * 10) / 10, top: scroller.scrollTop });
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  });
+  await targetPage.waitForTimeout(40);
+  await action();
+  await targetPage.waitForTimeout(settleMs);
+  return targetPage.evaluate(() => {
+    window.__sampleMotion = false;
+    return window.__motionTrace;
+  });
+}
+function assertEasedScroll(trace, minTravel) {
+  const startTop = trace[0].top;
+  const endTop = trace.at(-1).top;
+  const travel = endTop - startTop;
+  const direction = Math.sign(travel);
+  assert.ok(Math.abs(travel) >= minTravel, `expected at least ${minTravel}px of scroll travel, got ${travel}px`);
+  const distinctTops = [...new Set(trace.map((point) => point.top.toFixed(2)))];
+  const intermediateTops = distinctTops.filter((top) => Math.abs(Number(top) - startTop) > 0.05 && Math.abs(Number(top) - endTop) > 0.05);
+  assert.ok(intermediateTops.length >= 3, `scroll should pass through intermediate frames, got ${intermediateTops.length}: ${distinctTops.join(', ')}`);
+  const firstChanged = trace.find((point) => Math.abs(point.top - startTop) > 0.01);
+  assert.ok(firstChanged, 'scroll never started moving');
+  const firstStep = Math.abs(firstChanged.top - startTop);
+  assert.ok(firstStep < Math.abs(travel) * 0.5, `first frame moved ${firstStep}px of ${travel}px`);
+  for (let index = 1; index < trace.length; index += 1) {
+    assert.ok((trace[index].top - trace[index - 1].top) * direction >= -0.01, `scroll reversed at ${trace[index].t}ms`);
+    assert.ok((trace[index].top - endTop) * direction <= 0.01, `scroll overshot at ${trace[index].t}ms`);
+  }
+  return {
+    startTop,
+    endTop,
+    intermediateFrames: intermediateTops.length,
+    firstStep: Math.round(firstStep * 100) / 100,
+    samples: trace.length,
+  };
+}
 
 const now = new Date();
 const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 21, 5, 0);
@@ -243,17 +289,83 @@ try {
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `first-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
   assert.ok(visibleLines(editor).filter((line) => line.top >= halfBoundary).length >= 2, 'typing view uses the lower half for following lines');
-  await page.keyboard.press('ArrowDown');
-  await page.waitForTimeout(250);
+
+  // Moving to the next line glides through intermediate scroll positions instead of jumping in one frame.
+  const motionTrace = await recordScrollMotion(page, () => page.keyboard.press('ArrowDown'));
   editor = await readEditorState(page);
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `arrow-moved caret center=${editor.caretCenter} midpoint=${midpoint}`);
-  await page.keyboard.press('Control+End');
-  await page.waitForTimeout(250);
+  const arrowMotion = assertEasedScroll(motionTrace, 20);
+  results.caretMotion = { ...arrowMotion, finalCaretCenter: editor.caretCenter, midpoint };
+  check('arrow-key recentering glides through intermediate frames and settles at the midpoint', `scroll=${arrowMotion.startTop}→${arrowMotion.endTop} intermediateFrames=${arrowMotion.intermediateFrames} firstStep=${arrowMotion.firstStep}px caret=${editor.caretCenter}`);
+
+  // A long jump remains one continuous eased glide rather than jumping near the destination first.
+  const endTrace = await recordScrollMotion(page, () => page.keyboard.press('Control+End'));
   editor = await readEditorState(page);
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `last-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  const endMotion = assertEasedScroll(endTrace, 500);
+  results.caretLongMotion = { ...endMotion, finalCaretCenter: editor.caretCenter, midpoint };
+  check('long-range caret moves glide through the whole travel without overshoot', `scroll=${endMotion.startTop}→${endMotion.endTop} intermediateFrames=${endMotion.intermediateFrames} firstStep=${endMotion.firstStep}px caret=${editor.caretCenter}`);
+
+  // Pressing Enter reveals a new line with eased scroll; typing on that line keeps the viewport still.
+  const enterTrace = await recordScrollMotion(page, () => page.keyboard.press('Enter'));
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `new-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  const enterMotion = assertEasedScroll(enterTrace, 20);
+  const steadyTyping = '此刻，再记一句。';
+  const typingTrace = await recordScrollMotion(page, async () => {
+    for (const char of steadyTyping) {
+      await page.keyboard.insertText(char);
+      await page.waitForTimeout(35);
+    }
+  }, 250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `typed new-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  const typingTops = typingTrace.map((point) => point.top);
+  const typingDrift = Math.max(...typingTops) - Math.min(...typingTops);
+  assert.ok(typingDrift <= 0.01, `same-line typing drifted ${typingDrift}px: ${[...new Set(typingTops)].join(', ')}`);
+  results.caretNewlineMotion = { ...enterMotion, finalCaretCenter: editor.caretCenter, midpoint };
+  results.steadyTyping = { scrollTop: editor.scrollTop, drift: typingDrift, samples: typingTrace.length };
+  check('Enter glides the new line into place while same-line typing holds the viewport steady', `newline=${enterMotion.startTop}→${enterMotion.endTop} intermediateFrames=${enterMotion.intermediateFrames} typingDrift=${typingDrift}px caret=${editor.caretCenter}`);
+  for (const _ of steadyTyping) await page.keyboard.press('Backspace');
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(500);
+  editor = await readEditorState(page);
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `restored last-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
   check('typing keeps the caret at the window midpoint on first, moved and last lines', `caret=${editor.caretCenter} window=${midpoint} viewport=${editor.viewport.height}/${editor.workspace.height}`);
+
+  // A wheel gesture during an in-flight glide cancels recentering instead of letting it rebound.
+  let beforeWheelInterrupt = 0;
+  const interruptTrace = await recordScrollMotion(page, async () => {
+    await page.keyboard.press('Control+Home');
+    await page.waitForTimeout(40);
+    beforeWheelInterrupt = await page.evaluate(() => document.querySelector('.cm-scroller').scrollTop);
+    const box = await page.locator('.cm-scroller').boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, -160);
+  });
+  const interrupted = await readEditorState(page);
+  assert.equal(interrupted.mode, 'browsing');
+  assert.ok(beforeWheelInterrupt > 100, `glide had already stopped before the wheel: scrollTop=${beforeWheelInterrupt}`);
+  assert.ok(interrupted.scrollTop <= beforeWheelInterrupt - 20, `wheel did not interrupt the glide: ${beforeWheelInterrupt}→${interrupted.scrollTop}`);
+  for (let index = 1; index < interruptTrace.length; index += 1) {
+    assert.ok(interruptTrace[index].top <= interruptTrace[index - 1].top + 0.01, `interrupted glide rebounded at ${interruptTrace[index].t}ms`);
+  }
+  assert.ok(Math.abs(interruptTrace.at(-1).top - interrupted.scrollTop) <= 0.5, 'interrupted glide kept moving after the wheel');
+  await page.waitForTimeout(250);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  assert.ok(Math.abs(editor.scrollTop - interrupted.scrollTop) <= 0.5, `cancelled glide resumed: ${interrupted.scrollTop}→${editor.scrollTop}`);
+  results.wheelInterrupt = { beforeWheel: beforeWheelInterrupt, finalTop: interrupted.scrollTop, samples: interruptTrace.length };
+  check('wheel interrupts an in-flight caret glide without rebound or delayed recentering', `scroll=${beforeWheelInterrupt}→${interrupted.scrollTop} mode=${editor.mode}`);
+  await page.keyboard.press('Control+End');
+  await page.waitForTimeout(300);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `post-interrupt last-line caret center=${editor.caretCenter} midpoint=${midpoint}`);
 
   // Scrolling switches to full-workspace reading; upward and downward wheel input both work.
   await wheelEditor(page, -400);
@@ -296,7 +408,8 @@ try {
   const clickLine = visibleLines(editor).find((line) => line.text.length > 8 && line.top >= halfBoundary + 8 && line.bottom <= editor.scroller.bottom - 8);
   assert.ok(clickLine, 'a complete lower-half line is available to click');
   await page.mouse.click(clickLine.left + 80, (clickLine.top + clickLine.bottom) / 2);
-  await page.waitForTimeout(700);
+  // 600 ms multi-click grace plus up to 220 ms of eased recentering.
+  await page.waitForTimeout(900);
   editor = await readEditorState(page);
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `clicked caret center=${editor.caretCenter} midpoint=${midpoint}`);
@@ -337,7 +450,8 @@ try {
   await page.waitForTimeout(80);
   const selectedWord = await page.evaluate(() => window.getSelection()?.toString() ?? '');
   assert.ok(selectedWord.includes('远山回声'), `double-click selected "${selectedWord}"`);
-  await page.waitForTimeout(650);
+  // Let the multi-click grace expire and the eased recentering finish.
+  await page.waitForTimeout(900);
   editor = await readEditorState(page);
   assert.equal(await page.evaluate(() => window.getSelection()?.toString() ?? ''), selectedWord, 'selection survives recentering');
   assert.equal(editor.mode, 'editing');

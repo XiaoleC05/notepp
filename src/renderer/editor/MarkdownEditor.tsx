@@ -32,6 +32,10 @@ interface MarkdownEditorProps {
 const MIN_CENTER_INSET = 22;
 // 多击选词期间不能先滚动，否则后续点击会落到别的行。
 const POINTER_CENTER_DELAY_MS = 600;
+// 居中跟随用缓出补间，避免整屏瞬移。
+const CARET_SCROLL_MIN_MS = 180;
+const CARET_SCROLL_MAX_MS = 240;
+const CARET_SCROLL_MS_PER_PIXEL = 0.12;
 
 const noteTheme = EditorView.theme(
   {
@@ -165,10 +169,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       let mode: 'editing' | 'browsing' = 'browsing';
       let pointerSelecting = false;
       let touchScrolling = false;
+      let firstFocus = true;
       let pointerEndTimer: number | undefined;
       let pendingWheelDelta = 0;
       let wheelFrame: number | undefined;
       let recenterFrame: number | undefined;
+      let recenterAnimate = true;
+      let centerFrame: number | undefined;
+      let centerTween: {
+        from: number;
+        to: number;
+        startedAt: number;
+        duration: number;
+      } | null = null;
 
       const syncCenterPadding = (view: EditorView): number => {
         const scroller = view.scrollDOM;
@@ -181,38 +194,89 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         return target;
       };
 
-      const alignCaret = (view: EditorView, head: number, target: number): boolean => {
+      const prefersReducedMotion = (): boolean =>
+        typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const cancelCaretScroll = (): void => {
+        if (centerFrame !== undefined) {
+          cancelAnimationFrame(centerFrame);
+          centerFrame = undefined;
+        }
+        centerTween = null;
+      };
+
+      const caretScrollTop = (view: EditorView, head: number, target: number): number | null => {
         const scroller = view.scrollDOM;
         const coords = view.coordsAtPos(head, 1);
-        if (!coords) return false;
+        if (!coords) return null;
         const desired = scroller.getBoundingClientRect().top + target;
         const current = (coords.top + coords.bottom) / 2;
-        scroller.scrollTop += current - desired;
-        return true;
+        const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+        return Math.min(max, Math.max(0, scroller.scrollTop + current - desired));
       };
 
-      const centerCaret = (view: EditorView, target: number): void => {
+      const startCaretScroll = (scroller: HTMLElement, from: number, to: number): void => {
+        if (centerFrame !== undefined) cancelAnimationFrame(centerFrame);
+        const duration = Math.min(
+          CARET_SCROLL_MAX_MS,
+          CARET_SCROLL_MIN_MS + Math.abs(to - from) * CARET_SCROLL_MS_PER_PIXEL,
+        );
+        centerTween = { from, to, startedAt: performance.now(), duration };
+        const step = (now: number): void => {
+          centerFrame = undefined;
+          const tween = centerTween;
+          if (!tween) return;
+          const progress = Math.min(1, Math.max(0, (now - tween.startedAt) / tween.duration));
+          const eased = 1 - Math.pow(1 - progress, 3);
+          scroller.scrollTop = tween.from + (tween.to - tween.from) * eased;
+          if (progress < 1) {
+            centerFrame = requestAnimationFrame(step);
+          } else {
+            scroller.scrollTop = tween.to;
+            centerTween = null;
+          }
+        };
+        centerFrame = requestAnimationFrame(step);
+      };
+
+      const centerCaret = (view: EditorView, target: number, animate = true): void => {
+        const scroller = view.scrollDOM;
         const { head } = view.state.selection.main;
-        if (alignCaret(view, head, target)) return;
-        const lineHeight = view.lineBlockAt(head).height;
-        view.dispatch({
-          effects: EditorView.scrollIntoView(head, {
-            y: 'start',
-            yMargin: Math.max(0, target - lineHeight / 2),
-          }),
-        });
-        alignCaret(view, head, target);
+        const destination = caretScrollTop(view, head, target);
+        if (destination === null) {
+          cancelCaretScroll();
+          const lineHeight = view.lineBlockAt(head).height;
+          view.dispatch({
+            effects: EditorView.scrollIntoView(head, {
+              y: 'start',
+              yMargin: Math.max(0, target - lineHeight / 2),
+            }),
+          });
+          const snapped = caretScrollTop(view, head, target);
+          if (snapped !== null) scroller.scrollTop = snapped;
+          return;
+        }
+        const distance = destination - scroller.scrollTop;
+        if (!animate || prefersReducedMotion() || Math.abs(distance) <= 0.5) {
+          cancelCaretScroll();
+          if (Math.abs(distance) > 0.01) scroller.scrollTop = destination;
+          return;
+        }
+        // 同一目标的滞后校正不重启补间，避免缓动被拆成两段。
+        if (centerTween && Math.abs(destination - centerTween.to) <= 0.75) return;
+        startCaretScroll(scroller, scroller.scrollTop, destination);
       };
 
-      const scheduleRecenter = (view: EditorView): void => {
+      const scheduleRecenter = (view: EditorView, animate = true): void => {
         if (recenterFrame !== undefined) cancelAnimationFrame(recenterFrame);
+        recenterAnimate = animate;
         view.requestMeasure();
         recenterFrame = requestAnimationFrame(() => {
           recenterFrame = requestAnimationFrame(() => {
             recenterFrame = undefined;
             if (mode !== 'editing') return;
             const target = syncCenterPadding(view);
-            if (target > 0) centerCaret(view, target);
+            if (target > 0) centerCaret(view, target, recenterAnimate);
           });
         });
       };
@@ -223,18 +287,20 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         pointerEndTimer = undefined;
       };
 
-      const enterEditing = (view: EditorView): void => {
+      const enterEditing = (view: EditorView, animate = true): void => {
         cancelPointerCenter();
+        firstFocus = false;
         mode = 'editing';
         host.dataset.scrollMode = mode;
         const target = syncCenterPadding(view);
         if (target > 0) {
-          centerCaret(view, target);
-          scheduleRecenter(view);
+          centerCaret(view, target, animate);
+          scheduleRecenter(view, animate);
         }
       };
 
       const enterBrowsing = (view: EditorView): void => {
+        cancelCaretScroll();
         if (mode === 'browsing') return;
         const content = view.contentDOM;
         const scroller = view.scrollDOM;
@@ -261,6 +327,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           noteTheme,
           voiceGhostField,
           ...liveMarkdownExtensions,
+          // 编辑态居中由补间接管，阻止原生瞬时滚动。
+          EditorView.scrollHandler.of((targetView) => mode === 'editing' && targetView === viewRef.current),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
             if (!update.docChanged && !update.selectionSet) return;
@@ -279,7 +347,9 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       viewRef.current = view;
 
       const onFocus = (): void => {
-        if (!pointerSelecting && !touchScrolling) enterEditing(view);
+        if (pointerSelecting || touchScrolling) return;
+        // 初次打开直接落位；之后的聚焦才播放跟随动画。
+        enterEditing(view, !firstFocus);
       };
       const onBlur = (): void => {
         cancelPointerCenter();
@@ -294,6 +364,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const onWheel = (event: WheelEvent): void => {
         cancelPointerCenter();
         if (event.deltaY === 0) return;
+        cancelCaretScroll();
         if (mode !== 'editing' && wheelFrame === undefined) return;
         event.preventDefault();
         const unit =
@@ -315,6 +386,7 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       };
       const onPointerDown = (event: PointerEvent): void => {
         if (event.button !== 0) return;
+        cancelCaretScroll();
         pointerSelecting = true;
         touchScrolling = false;
         cancelPointerCenter();
@@ -358,8 +430,8 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         if (mode !== 'editing') return;
         const target = syncCenterPadding(view);
         if (target > 0) {
-          centerCaret(view, target);
-          scheduleRecenter(view);
+          centerCaret(view, target, false);
+          scheduleRecenter(view, false);
         }
       });
       resizeObserver.observe(view.scrollDOM);
@@ -368,10 +440,11 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       if (end > 0) view.dispatch({ selection: { anchor: end } });
       if (autoFocus) {
         view.focus();
-        if (host.dataset.scrollMode !== 'editing') enterEditing(view);
+        if (host.dataset.scrollMode !== 'editing') enterEditing(view, false);
       }
       return () => {
         resizeObserver.disconnect();
+        cancelCaretScroll();
         if (pointerEndTimer !== undefined) window.clearTimeout(pointerEndTimer);
         if (wheelFrame !== undefined) window.cancelAnimationFrame(wheelFrame);
         if (recenterFrame !== undefined) window.cancelAnimationFrame(recenterFrame);
