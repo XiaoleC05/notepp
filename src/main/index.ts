@@ -336,6 +336,14 @@ function attachWindowLifecycle(win: BrowserWindow): void {
     refreshTrayMenu();
     notifyState();
   });
+  win.on('minimize', () => {
+    refreshTrayMenu();
+    notifyState();
+  });
+  win.on('restore', () => {
+    refreshTrayMenu();
+    notifyState();
+  });
   win.on('closed', () => {
     mainWindow = null;
   });
@@ -357,7 +365,7 @@ function createMainWindow(): void {
     thickFrame: true,
     resizable: !compact,
     movable: true,
-    minimizable: false,
+    minimizable: true,
     maximizable: false,
     fullscreenable: false,
     alwaysOnTop,
@@ -553,6 +561,14 @@ function registerIpc(): void {
   ipcMain.handle('window:get-state', () => runtimeState());
   ipcMain.handle('window:hide', () => {
     hideMainWindow();
+  });
+  ipcMain.handle('window:minimize', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.minimize();
+  });
+  ipcMain.on('window:close', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.close();
   });
   ipcMain.handle('window:toggle-pin', () => {
     setAlwaysOnTop(!alwaysOnTop);

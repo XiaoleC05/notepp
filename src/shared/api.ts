@@ -51,6 +51,8 @@ export interface NoteppApi {
     initialState: WindowRuntimeState;
     getState(): Promise<WindowRuntimeState>;
     hide(): Promise<void>;
+    minimize(): Promise<void>;
+    close(): void;
     togglePin(): Promise<WindowRuntimeState>;
     restoreCompact(): Promise<WindowRuntimeState>;
     showContextMenu(): void;

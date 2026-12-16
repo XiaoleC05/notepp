@@ -110,6 +110,14 @@ export function SearchIcon({ size = 17, className }: IconProps) {
   );
 }
 
+export function MinimizeIcon({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M6.5 12h11" />
+    </svg>
+  );
+}
+
 export function CloseIcon({ size = 15, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">

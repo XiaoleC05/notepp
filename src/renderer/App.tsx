@@ -30,6 +30,7 @@ import {
   HistoryIcon,
   LogoGlyph,
   MicIcon,
+  MinimizeIcon,
   PlusIcon,
   SaveIcon,
   SearchIcon,
@@ -1081,6 +1082,25 @@ export default function App() {
             onClick={openSettings}
           >
             <SettingsIcon />
+          </button>
+          <span className="topbar-divider" aria-hidden="true" />
+          <button
+            type="button"
+            className="icon-button window-button"
+            aria-label="最小化窗口"
+            title="最小化到任务栏"
+            onClick={() => void window.notepp.window.minimize()}
+          >
+            <MinimizeIcon />
+          </button>
+          <button
+            type="button"
+            className="icon-button window-button window-close-button"
+            aria-label="关闭窗口"
+            title="保存并关闭 note++"
+            onClick={() => window.notepp.window.close()}
+          >
+            <CloseIcon size={16} />
           </button>
         </div>
       </header>

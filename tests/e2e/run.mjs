@@ -226,8 +226,48 @@ try {
     { width: 720, height: 640 },
   );
   const buttons = await page.locator('.topbar button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
-  assert.deepEqual(buttons, ['导出当前笔记', '历史笔记', '设置']);
+  assert.deepEqual(buttons, ['导出当前笔记', '历史笔记', '设置', '最小化窗口', '关闭窗口']);
   check('default window 720×640 and top bar order');
+
+  // Window controls sit at the far right and minimize through the native window without losing state.
+  const windowButtons = await page.locator('.topbar .window-button').evaluateAll((els) =>
+    els.map((el) => {
+      const rect = el.getBoundingClientRect();
+      return { label: el.getAttribute('aria-label'), title: el.getAttribute('title'), left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, width: rect.width, height: rect.height };
+    }),
+  );
+  assert.deepEqual(windowButtons.map((button) => button.label), ['最小化窗口', '关闭窗口']);
+  assert.strictEqual(windowButtons[0].title, '最小化到任务栏');
+  assert.strictEqual(windowButtons[1].title, '保存并关闭 note++');
+  assert.ok(windowButtons[1].right <= initialBounds.width - 10, `close button right=${windowButtons[1].right} window=${initialBounds.width}`);
+  assert.ok(windowButtons[0].left >= windowButtons[0].width && windowButtons[0].right < windowButtons[1].left, 'window buttons are ordered and inside the topbar');
+  assert.deepEqual(windowButtons.map((button) => [button.width, button.height]), [[32, 32], [32, 32]]);
+  const nativeWindowState = () => app.evaluate(({ BrowserWindow }) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    return { minimized: win.isMinimized(), visible: win.isVisible(), minimizable: win.isMinimizable(), bounds: win.getBounds() };
+  });
+  const beforeMinimize = await nativeWindowState();
+  assert.equal(beforeMinimize.minimized, false);
+  assert.equal(beforeMinimize.minimizable, true);
+  await page.screenshot({ path: path.join(uiDir, 'window-controls.png') });
+  await page.locator('button[aria-label="最小化窗口"]').click();
+  await page.waitForTimeout(420);
+  let native = await nativeWindowState();
+  assert.equal(native.minimized, true, 'native window reports minimized');
+  assert.equal(native.visible, false, 'minimized window is not foreground-visible');
+  let runtime = await page.evaluate(() => window.notepp.window.getState());
+  assert.equal(runtime.visible, false);
+  assert.equal(runtime.compact, false);
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].restore());
+  await page.waitForTimeout(520);
+  native = await nativeWindowState();
+  runtime = await page.evaluate(() => window.notepp.window.getState());
+  assert.equal(native.minimized, false, 'window restores from the taskbar');
+  assert.equal(native.visible, true);
+  assert.equal(runtime.visible, true);
+  assert.deepEqual(native.bounds, beforeMinimize.bounds);
+  results.windowMinimize = { labels: buttons, buttons: windowButtons.map(({ label, width, height }) => ({ label, width, height })), minimized: true, restoredBounds: native.bounds };
+  check('top-bar window buttons sit at the right edge; minimize reaches the native taskbar state and restores in place', `buttons=${windowButtons.map((button) => button.label).join(' / ')} bounds=${JSON.stringify(native.bounds)}`);
 
   // New note, long content, live Markdown and autosave.
   await page.locator('button[aria-label="新建笔记"]').click();
@@ -850,9 +890,36 @@ try {
   assert.equal(await isTop(app), true);
   check('closing while collapsed reopens the bar at the same spot; a click restores 660×560', JSON.stringify(reopenedCompact));
 
-  await app.close();
+  // The custom close button saves an edit still inside the autosave debounce and exits cleanly.
+  const closeMarker = '关闭按钮落盘确认';
+  await page.locator('.cm-content').click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.insertText(` ${closeMarker}`);
+  await page.waitForTimeout(80);
+  assert.equal(fs.readFileSync(todayPath, 'utf8').includes(closeMarker), false, 'marker is still pending in the autosave debounce');
+  const closingApp = app;
+  const exitPromise = new Promise((resolve) => closingApp.process().once('exit', (code) => resolve(code)));
+  let clickError = null;
+  try {
+    await page.locator('button[aria-label="关闭窗口"]').click({ timeout: 5000 });
+  } catch (error) {
+    clickError = error;
+  }
+  const exitCode = await Promise.race([
+    exitPromise,
+    new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error(`custom close button did not exit the app (${String(clickError ?? 'still running')})`)), 10000);
+      timer.unref();
+    }),
+  ]);
   app = null;
   cleanupApp = null;
+  assert.equal(exitCode, 0, `custom close exit code=${exitCode} clickError=${String(clickError ?? '')}`);
+  const savedAfterClose = parseNoteFile(fs.readFileSync(todayPath, 'utf8'));
+  assert.equal(savedAfterClose.body, `${noteContent} ${closeMarker}`, 'close flushes the pending body edit exactly');
+  results.windowClose = { exitCode, pendingEditFlushed: true, marker: closeMarker };
+  check('custom close button flushes a pending edit inside the autosave debounce and exits with code 0', `exit=${exitCode} saved=${savedAfterClose.body.length} bytes`);
+
   results.completedAt = new Date().toISOString();
   results.ok = true;
   fs.writeFileSync(path.join(acceptanceDir, 'e2e-results.json'), JSON.stringify(results, null, 2), 'utf8');

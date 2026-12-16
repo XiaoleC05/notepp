@@ -47,6 +47,8 @@ const api: NoteppApi = {
     initialState,
     getState: () => ipcRenderer.invoke('window:get-state'),
     hide: () => ipcRenderer.invoke('window:hide'),
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    close: () => ipcRenderer.send('window:close'),
     togglePin: () => ipcRenderer.invoke('window:toggle-pin'),
     restoreCompact: () => ipcRenderer.invoke('window:restore-compact'),
     showContextMenu: () => ipcRenderer.send('window:show-context-menu'),

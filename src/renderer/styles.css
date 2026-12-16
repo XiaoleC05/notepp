@@ -263,6 +263,29 @@ button:focus-visible,
   animation: gentle-nudge 260ms ease;
 }
 
+.topbar-divider {
+  width: 1px;
+  height: 18px;
+  margin: 0 5px;
+  background: var(--line-strong);
+}
+
+.window-button {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  color: #8b867d;
+}
+
+.window-close-button:hover {
+  background: #f5e3de;
+  color: var(--danger);
+}
+
+.window-close-button:active {
+  background: #efd7d0;
+}
+
 .export-button.is-busy {
   cursor: progress;
 }
