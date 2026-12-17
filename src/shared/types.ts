@@ -65,6 +65,8 @@ export interface VoiceStatusEvent {
 export interface VoiceTextEvent {
   text: string;
   segmentId?: string;
+  /** Measured silence before this segment inside one recording session. */
+  pauseMs?: number;
 }
 
 export function isExportFormat(value: unknown): value is ExportFormat {

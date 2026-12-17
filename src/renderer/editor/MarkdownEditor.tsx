@@ -8,6 +8,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, keymap, placeholder } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
+import { joinDictation, tidyDictationText, type DictationJoinOptions } from '../../shared/dictation';
 import {
   liveMarkdownExtensions,
   setVoiceGhost,
@@ -15,7 +16,8 @@ import {
 } from './markdown-live';
 
 export interface MarkdownEditorHandle {
-  insertDictation(raw: string): boolean;
+  insertDictation(raw: string, options?: DictationJoinOptions): boolean;
+  resetDictation(): void;
   replaceMarkdown(text: string): boolean;
   setGhost(text: string | null): void;
   clearGhost(): void;
@@ -103,20 +105,35 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
   function MarkdownEditor({ initialDoc, onChange, autoFocus = true }, ref) {
     const hostRef = useRef<HTMLDivElement | null>(null);
     const viewRef = useRef<EditorView | null>(null);
+    const dictationRef = useRef<{ from: number; to: number; text: string } | null>(null);
     const onChangeRef = useRef(onChange);
     onChangeRef.current = onChange;
 
     useImperativeHandle(
       ref,
       () => ({
-        insertDictation(raw: string): boolean {
+        insertDictation(raw: string, options?: DictationJoinOptions): boolean {
           const view = viewRef.current;
           if (!view) return false;
-          const text = raw.trim();
+          const text = tidyDictationText(raw);
           if (!text) return false;
           const selection = view.state.selection.main;
+          const session = dictationRef.current;
+          const continues =
+            session !== null &&
+            selection.empty &&
+            selection.from === session.to &&
+            view.state.doc.sliceString(session.from, session.to) === session.text;
+          let from = selection.from;
+          let to = selection.to;
           let insertion = text;
-          if (selection.empty) {
+          if (continues && session) {
+            from = session.from;
+            to = session.to;
+            // 只改本次听写已落下的整段；重写前已校验文本与光标仍在段尾。
+            insertion = joinDictation(session.text, text, options);
+            if (insertion === session.text) return false;
+          } else if (selection.empty) {
             const previous = view.state.doc.sliceString(Math.max(0, selection.from - 2), selection.from).slice(-1);
             if (
               previous &&
@@ -128,20 +145,25 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             }
           }
           view.dispatch({
-            changes: { from: selection.from, to: selection.to, insert: insertion },
-            selection: { anchor: selection.from + insertion.length },
+            changes: { from, to, insert: insertion },
+            selection: { anchor: from + insertion.length },
             effects: setVoiceGhost.of(null),
             scrollIntoView: true,
             userEvent: 'input',
           });
+          dictationRef.current = { from, to: from + insertion.length, text: insertion };
           view.focus();
           return true;
+        },
+        resetDictation(): void {
+          dictationRef.current = null;
         },
         replaceMarkdown(text: string): boolean {
           const view = viewRef.current;
           if (!view) return false;
           const current = view.state.doc.toString();
           if (current !== text) {
+            dictationRef.current = null;
             view.dispatch({
               changes: { from: 0, to: current.length, insert: text },
               selection: { anchor: text.length },

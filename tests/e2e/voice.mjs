@@ -118,6 +118,11 @@ try {
     events,
   });
   record('Chinese voice input: partial ghost, final insertion, stop and autosave', `partial=${firstPartialMs}ms final≈${spokenDetectedMs}ms`);
+  const finalEvents = events.filter((event) => event.type === 'final');
+  assert.ok(finalEvents.some((event) => event.pauseMs === 500), 'final event carries the measured 500ms pause: ' + JSON.stringify(finalEvents));
+  assert.ok(editorText.includes('今天下午三点开会，请提前准备好项目进度报告。'), 'real zh_daily dictation should smooth the seam period into a comma: ' + editorText);
+  assert.ok(!editorText.includes('今天下午三点开会。请提前'), 'the old fragmented period must be gone: ' + editorText);
+  record('real zh_daily dictation smooths its 500ms cross-pause period into a comma', 'pauseMs=500');
 
   // English terms inside Mandarin, a fresh profile and fresh worker load.
   const profileMixed = fs.mkdtempSync(path.join(os.tmpdir(), 'notepp-voice-mixed-'));
@@ -148,6 +153,9 @@ try {
   await app.close();
   app = null;
   record('Mixed Chinese–English dictation keeps English terms and Chinese prose', `terms=${foundTerms.join(', ')}`);
+  assert.match(mixedText, /发给我，并且抄送/, 'real mixed_meeting dictation should join 并且 with a comma: ' + mixedText);
+  assert.ok(!mixedText.includes('发给我。并且'), 'the fragmented period before 并且 must be gone: ' + mixedText);
+  record('real mixed dictation joins the 并且 clause with a comma instead of a period', 'pauseMs=500');
 
   results.ok = true;
   results.completedAt = new Date().toISOString();

@@ -451,6 +451,7 @@ export default function App() {
           setVoiceSeconds(0);
           setMicLevel(0);
           editorRef.current?.clearGhost();
+          editorRef.current?.resetDictation();
           resolveVoiceIdle();
         } else if (event.status === 'error') {
           micActiveRef.current = false;
@@ -462,14 +463,17 @@ export default function App() {
           voiceReadyRef.current = false;
           if (event.message) notifyError(event.message);
           editorRef.current?.clearGhost();
+          editorRef.current?.resetDictation();
           resolveVoiceIdle();
+        } else if (event.status === 'recording') {
+          editorRef.current?.resetDictation();
         }
       } else if (event.type === 'partial') {
         if (event.text.trim()) editorRef.current?.setGhost(event.text.trim());
         else editorRef.current?.clearGhost();
       } else if (event.type === 'final') {
         editorRef.current?.clearGhost();
-        if (event.text.trim()) editorRef.current?.insertDictation(event.text);
+        if (event.text.trim()) editorRef.current?.insertDictation(event.text, { pauseMs: event.pauseMs });
       }
     })));
 
@@ -982,6 +986,7 @@ export default function App() {
       setMicActive(true);
       voiceStartAtRef.current = Date.now();
       setVoiceSeconds(0);
+      editorRef.current?.resetDictation();
     } catch (error) {
       voiceReadyRef.current = false;
       micActiveRef.current = false;

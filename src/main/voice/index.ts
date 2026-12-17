@@ -115,6 +115,11 @@ class ResidentVoiceController implements VoiceController {
   private partialRequest: PartialRequest | null = null;
   private pendingFinals = 0;
   private firstPartialDelayUntil = 0;
+  private frameIndex = 0;
+  private candidateSpeechStartFrame = -1;
+  private segmentLastSpeechFrame = -1;
+  private segmentPauseBeforeMs: number | undefined;
+  private lastFinalSpeechFrame = -1;
 
   constructor(host: VoiceHost) {
     this.host = host;
@@ -363,6 +368,8 @@ class ResidentVoiceController implements VoiceController {
   }
 
   private processFrame(frame: Float32Array): void {
+    const frameAt = this.frameIndex;
+    this.frameIndex += 1;
     let energy = 0;
     for (let index = 0; index < frame.length; index += 1) {
       energy += frame[index] * frame[index];
@@ -373,6 +380,7 @@ class ResidentVoiceController implements VoiceController {
 
     if (!this.inSpeech) {
       if (isSpeech) {
+        if (this.speechStreak === 0) this.candidateSpeechStartFrame = frameAt;
         this.speechStreak += 1;
       } else {
         this.speechStreak = 0;
@@ -391,6 +399,10 @@ class ResidentVoiceController implements VoiceController {
         this.segmentId = `segment-${this.segmentNo}`;
         this.lastPartialFrameCount = 0;
         this.firstPartialDelayUntil = Date.now() + 0;
+        this.segmentLastSpeechFrame = frameAt;
+        this.segmentPauseBeforeMs = this.lastFinalSpeechFrame >= 0 && this.candidateSpeechStartFrame >= 0
+          ? Math.max(0, this.candidateSpeechStartFrame - this.lastFinalSpeechFrame - 1) * 100
+          : undefined;
       }
       return;
     }
@@ -399,6 +411,7 @@ class ResidentVoiceController implements VoiceController {
     if (isSpeech) {
       this.silenceFrames = 0;
       this.segmentSpeechFrames += 1;
+      this.segmentLastSpeechFrame = frameAt;
     } else {
       this.silenceFrames += 1;
     }
@@ -482,6 +495,8 @@ class ResidentVoiceController implements VoiceController {
     const segmentId = this.segmentId;
     const segmentNo = this.segmentNo;
     const hadSpeech = this.segmentSpeechFrames >= MIN_SPEECH_FRAMES;
+    const pauseBeforeMs = this.segmentPauseBeforeMs;
+    const lastSpeechFrame = this.segmentLastSpeechFrame;
     this.inSpeech = false;
     this.segmentFrames = [];
     this.segmentSpeechFrames = 0;
@@ -490,22 +505,33 @@ class ResidentVoiceController implements VoiceController {
     this.segmentId = null;
     this.preRoll = [];
     this.lastPartialFrameCount = 0;
+    this.candidateSpeechStartFrame = -1;
+    this.segmentLastSpeechFrame = -1;
+    this.segmentPauseBeforeMs = undefined;
     if (segmentNo > 0) this.cancelPartial(segmentNo);
     if (hadSpeech && segmentId && frames.length > 0) {
-      this.submitFinal(frames, segmentId);
+      this.lastFinalSpeechFrame = lastSpeechFrame;
+      this.submitFinal(frames, segmentId, pauseBeforeMs);
     } else {
       this.emitIdleIfDone();
     }
   }
 
-  private submitFinal(frames: Float32Array[], segmentId: string): void {
+  private submitFinal(frames: Float32Array[], segmentId: string, pauseBeforeMs?: number): void {
     this.pendingFinals += 1;
     const pcm = concatFrames(frames);
     void this.requestFinal(pcm)
       .then((frame) => {
         if (this.disposed || this.state.status === 'error') return;
         const text = (frame.text ?? '').trim();
-        if (text) this.host.send({ type: 'final', text, segmentId });
+        if (text) {
+          this.host.send({
+            type: 'final',
+            text,
+            segmentId,
+            ...(pauseBeforeMs !== undefined ? { pauseMs: pauseBeforeMs } : {}),
+          });
+        }
       })
       .catch((error: Error) => {
         const code = (error as WorkerRequestError).code;
@@ -575,6 +601,11 @@ class ResidentVoiceController implements VoiceController {
 
   private resetAudio(): void {
     this.frameCarry = new Float32Array(0);
+    this.frameIndex = 0;
+    this.candidateSpeechStartFrame = -1;
+    this.segmentLastSpeechFrame = -1;
+    this.segmentPauseBeforeMs = undefined;
+    this.lastFinalSpeechFrame = -1;
     this.preRoll = [];
     this.speechStreak = 0;
     this.inSpeech = false;

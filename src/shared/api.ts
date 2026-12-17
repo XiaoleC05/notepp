@@ -20,7 +20,7 @@ export interface WindowRuntimeState {
 export type VoiceBusEvent =
   | { type: 'status'; status: VoiceStatusEvent['status']; message?: string }
   | { type: 'partial'; text: string; segmentId?: string }
-  | { type: 'final'; text: string; segmentId?: string }
+  | { type: 'final'; text: string; segmentId?: string; pauseMs?: number }
   | { type: 'level'; level: number };
 
 export interface NoteppApi {
