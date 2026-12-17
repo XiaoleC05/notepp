@@ -23,8 +23,10 @@ const SAMPLE_RATE = 16000;
 const FRAME_SAMPLES = 1600; // 100 ms analysis frames
 const PRE_ROLL_FRAMES = 3;
 const MIN_SPEECH_FRAMES = 2;
-const SILENCE_HANGOVER_FRAMES = 5;
-const MAX_SEGMENT_FRAMES = 280;
+// 停顿不是句号：正常说话中的停顿保留在同一段音频里，让 ASR 按整句上下文给标点。
+// 只有约 6 秒静默、用户点击停止或到达 120 秒上限才收段。
+const SILENCE_FINALIZE_FRAMES = 60;
+const MAX_SEGMENT_FRAMES = 1200;
 const PARTIAL_MIN_FRAMES = 14;
 const PARTIAL_STEP_FRAMES = 11;
 
@@ -181,7 +183,7 @@ class ResidentVoiceController implements VoiceController {
         '--backend',
         process.env.NOTEPP_ASR_BACKEND || 'cuda',
         '--max-audio-ms',
-        '30000',
+        '120000',
         '--warmup-ms',
         '300',
       ];
@@ -416,7 +418,7 @@ class ResidentVoiceController implements VoiceController {
       this.silenceFrames += 1;
     }
 
-    if (this.silenceFrames >= SILENCE_HANGOVER_FRAMES) {
+    if (this.silenceFrames >= SILENCE_FINALIZE_FRAMES) {
       this.finalizeCurrentSegment();
       return;
     }
@@ -431,7 +433,11 @@ class ResidentVoiceController implements VoiceController {
     if (!this.recording || !this.inSpeech || this.partialRequest || this.pendingFinals > 0) return;
     if (!this.segmentId) return;
     if (this.segmentFrames.length < PARTIAL_MIN_FRAMES) return;
-    if (this.segmentFrames.length - this.lastPartialFrameCount < PARTIAL_STEP_FRAMES) return;
+    // 22 秒内保持约 1.1 秒一次的快速预览；更长的句子逐步拉长间隔，避免反复挤占识别队列。
+    const partialStep = this.segmentFrames.length < 220
+      ? PARTIAL_STEP_FRAMES
+      : Math.max(PARTIAL_STEP_FRAMES, Math.ceil(this.segmentFrames.length * 0.22));
+    if (this.segmentFrames.length - this.lastPartialFrameCount < partialStep) return;
     const id = `partial-${this.nextId++}`;
     const segmentNo = this.segmentNo;
     const segmentId = this.segmentId;

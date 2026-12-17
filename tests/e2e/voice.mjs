@@ -15,6 +15,29 @@ function record(name, detail = '') {
   results.checks.push({ name, detail });
   console.log(`PASS ${name}${detail ? ` — ${detail}` : ''}`);
 }
+function writePausedWav(sourcePath, targetPath, silenceSeconds) {
+  const buf = fs.readFileSync(sourcePath);
+  assert.equal(buf.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(buf.toString('ascii', 8, 12), 'WAVE');
+  let pos = 12;
+  let fmt = null;
+  let dataHeader = -1;
+  let dataOffset = -1;
+  let dataSize = 0;
+  while (pos + 8 <= buf.length) {
+    const id = buf.toString('ascii', pos, pos + 4);
+    const size = buf.readUInt32LE(pos + 4);
+    if (id === 'fmt ') fmt = { sampleRate: buf.readUInt32LE(pos + 12), channels: buf.readUInt16LE(pos + 10), bits: buf.readUInt16LE(pos + 22) };
+    if (id === 'data') { dataHeader = pos; dataOffset = pos + 8; dataSize = size; break; }
+    pos += 8 + size + (size % 2);
+  }
+  assert.ok(fmt && dataHeader > 0 && dataOffset + dataSize === buf.length, 'expected a plain WAV with a trailing data chunk');
+  const extra = Buffer.alloc(Math.round(fmt.sampleRate * silenceSeconds) * fmt.channels * (fmt.bits / 8));
+  const out = Buffer.concat([buf.subarray(0, dataOffset + dataSize), extra]);
+  out.writeUInt32LE(dataSize + extra.length, dataHeader + 4);
+  out.writeUInt32LE(out.length - 8, 4);
+  fs.writeFileSync(targetPath, out);
+}
 async function waitForState(page, wanted, timeoutMs = 90000) {
   const started = Date.now();
   while (Date.now() - started < timeoutMs) {
@@ -33,7 +56,7 @@ async function launch(audioFile, profile) {
       ...process.env,
       NOTEPP_DATA_DIR: path.join(profile, 'data'),
       NOTEPP_TEST_EXPORT_DIR: path.join(profile, 'exports'),
-      NOTEPP_TEST_AUDIO_FILE: path.join(root, 'artifacts', 'asr', 'audio', audioFile),
+      NOTEPP_TEST_AUDIO_FILE: path.isAbsolute(audioFile) ? audioFile : path.join(root, 'artifacts', 'asr', 'audio', audioFile),
       NOTE_ASR_PYTHON: path.join(root, 'artifacts', 'packaging', 'python-embed', 'python.exe'),
     },
   });
@@ -119,10 +142,11 @@ try {
   });
   record('Chinese voice input: partial ghost, final insertion, stop and autosave', `partial=${firstPartialMs}ms final≈${spokenDetectedMs}ms`);
   const finalEvents = events.filter((event) => event.type === 'final');
-  assert.ok(finalEvents.some((event) => event.pauseMs === 500), 'final event carries the measured 500ms pause: ' + JSON.stringify(finalEvents));
-  assert.ok(editorText.includes('今天下午三点开会，请提前准备好项目进度报告。'), 'real zh_daily dictation should smooth the seam period into a comma: ' + editorText);
+  assert.equal(finalEvents.length, 1, 'the 500ms pause must stay inside one utterance, not become two finals: ' + JSON.stringify(finalEvents));
+  assert.equal(finalEvents[0].pauseMs, undefined, 'no separate pause boundary is expected inside a single utterance');
+  assert.ok(editorText.includes('今天下午三点开会，请提前准备好项目进度报告。'), 'real zh_daily dictation should end with natural comma punctuation: ' + editorText);
   assert.ok(!editorText.includes('今天下午三点开会。请提前'), 'the old fragmented period must be gone: ' + editorText);
-  record('real zh_daily dictation smooths its 500ms cross-pause period into a comma', 'pauseMs=500');
+  record('real zh_daily dictation keeps its 500ms pause inside one utterance and returns natural comma punctuation', 'finals=1');
 
   // English terms inside Mandarin, a fresh profile and fresh worker load.
   const profileMixed = fs.mkdtempSync(path.join(os.tmpdir(), 'notepp-voice-mixed-'));
@@ -144,18 +168,51 @@ try {
   assert.equal(await page.locator('.cm-voice-ghost').count(), 0);
   await page.waitForTimeout(700);
   await page.screenshot({ path: path.join(uiDir, 'voice-mixed.png') });
+  const mixedEvents = await page.evaluate(() => window.__voiceEvents);
   results.runs.push({
     id: 'mixed_meeting',
     finalText: mixedText,
     foundEnglishTerms: foundTerms,
-    events: await page.evaluate(() => window.__voiceEvents),
+    events: mixedEvents,
   });
   await app.close();
   app = null;
   record('Mixed Chinese–English dictation keeps English terms and Chinese prose', `terms=${foundTerms.join(', ')}`);
   assert.match(mixedText, /发给我，并且抄送/, 'real mixed_meeting dictation should join 并且 with a comma: ' + mixedText);
   assert.ok(!mixedText.includes('发给我。并且'), 'the fragmented period before 并且 must be gone: ' + mixedText);
-  record('real mixed dictation joins the 并且 clause with a comma instead of a period', 'pauseMs=500');
+  const mixedFinals = mixedEvents.filter((event) => event.type === 'final');
+  assert.equal(mixedFinals.length, 1, 'mixed_meeting must be one utterance: ' + JSON.stringify(mixedFinals));
+  record('real mixed dictation keeps its 500ms pause in one utterance and joins the 并且 clause with a comma', 'finals=1');
+
+  // A 24.7s clip with 500–1100ms pauses inside the sentence. Append silence so the fake microphone does not restart the clip before we stop.
+  const profilePauses = fs.mkdtempSync(path.join(os.tmpdir(), 'notepp-voice-pauses-'));
+  const pausedAudio = path.join(profilePauses, 'zh_dictation_padded.wav');
+  writePausedWav(path.join(root, 'artifacts', 'asr', 'audio', 'zh_dictation.wav'), pausedAudio, 4);
+  run = await launch(pausedAudio, profilePauses);
+  app = run.app;
+  page = run.page;
+  await page.locator('.mic-control').click();
+  await waitForState(page, ['recording'], 15000);
+  await page.waitForFunction(() => /不需要切换窗口/.test(document.querySelector('.cm-content')?.innerText || ''), null, { timeout: 45000 });
+  await page.locator('.mic-control').click();
+  const pauseIdle = await waitForState(page, ['idle', 'error'], 15000);
+  assert.equal(pauseIdle.status, 'idle');
+  await page.waitForTimeout(500);
+  const pauseText = (await page.locator('.cm-content').innerText()).trim();
+  const expectedPauseText = '离线语音输入的好处是，网络断开的时候也能继续工作。我们打开悬浮笔记，按住快捷键开始说话，松开以后，文字就会出现在当前的光标位置。如果识别有误，可以直接修改，不需要切换窗口。';
+  assert.equal(pauseText, expectedPauseText, 'a 25s pause-rich dictation should keep sentence punctuation coherent');
+  assert.equal(await page.locator('.cm-voice-ghost').count(), 0);
+  const pauseEvents = await page.evaluate(() => window.__voiceEvents);
+  const pauseFinals = pauseEvents.filter((event) => event.type === 'final');
+  assert.equal(pauseFinals.length, 1, 'the 25s dictation stays one utterance: ' + JSON.stringify(pauseFinals));
+  assert.ok(pauseEvents.some((event) => event.type === 'partial'), 'preview ghost events are still emitted while speaking');
+  assert.ok(!(await run.pageErrors).length, `pause clip page errors: ${run.pageErrors.join('; ')}`);
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: path.join(uiDir, 'voice-pauses.png') });
+  results.runs.push({ id: 'zh_dictation_pauses', finalText: pauseText, events: pauseEvents });
+  await app.close();
+  app = null;
+  record('real 25s pause-rich dictation is transcribed as one coherent utterance with source-like punctuation', `chars=${pauseText.length}`);
 
   results.ok = true;
   results.completedAt = new Date().toISOString();
