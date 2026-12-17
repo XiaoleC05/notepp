@@ -83,7 +83,7 @@ try {
   await page.locator('.mic-control').click();
   const idle = await waitForState(page, ['idle', 'error'], 15000);
   assert.equal(idle.status, 'idle');
-  await page.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 }).catch(() => undefined);
+  await page.waitForFunction(() => document.querySelector('.brand')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 }).catch(() => undefined);
   await page.waitForTimeout(350);
   const editorText = await page.locator('.cm-content').innerText();
   assert.ok(editorText.includes('今天下午三点开会'));

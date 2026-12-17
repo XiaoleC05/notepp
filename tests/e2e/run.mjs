@@ -228,6 +228,18 @@ try {
   const buttons = await page.locator('.topbar button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
   assert.deepEqual(buttons, ['导出当前笔记', '历史笔记', '设置', '最小化窗口', '关闭窗口']);
   check('default window 720×640 and top bar order');
+  const brandState = await page.evaluate(() => {
+    const brand = document.querySelector('.brand');
+    return {
+      saveState: brand?.getAttribute('data-save-state'),
+      orbCount: document.querySelectorAll('.save-orb').length,
+      liveText: brand?.querySelector('.sr-only')?.textContent?.trim() ?? '',
+    };
+  });
+  assert.equal(brandState.orbCount, 0, 'brand must not render the scaling save dot');
+  assert.equal(brandState.saveState, 'idle');
+  assert.equal(brandState.liveText, '');
+  check('brand area has no animated save dot; the save state remains a non-visual attribute');
 
   // Window controls sit at the far right and minimize through the native window without losing state.
   const windowButtons = await page.locator('.topbar .window-button').evaluateAll((els) =>
@@ -290,8 +302,21 @@ try {
   ].join('\n');
   await page.locator('.cm-content').click();
   await page.keyboard.insertText(noteContent);
-  await page.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('.brand')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
   await page.waitForTimeout(250);
+  const savedBrandState = await page.evaluate(() => {
+    const brand = document.querySelector('.brand');
+    return {
+      saveState: brand?.getAttribute('data-save-state'),
+      liveText: brand?.querySelector('.sr-only')?.textContent?.trim() ?? '',
+      orbCount: document.querySelectorAll('.save-orb').length,
+      brandAnimations: brand?.getAnimations({ subtree: true }).length ?? 0,
+    };
+  });
+  assert.equal(savedBrandState.saveState, 'saved');
+  assert.equal(savedBrandState.liveText, '已保存');
+  assert.equal(savedBrandState.orbCount, 0);
+  assert.equal(savedBrandState.brandAnimations, 0);
   const summaries = await page.evaluate(() => window.notepp.notes.list());
   const todaySummary = summaries.find((item) => item.title === '周二的记录');
   assert.ok(todaySummary, 'new note saved');
@@ -551,7 +576,7 @@ try {
   assert.equal(await saveButton.getAttribute('aria-busy'), 'false');
   assert.equal(await saveButton.getAttribute('title'), '已保存到本机');
   assert.equal(await saveButton.evaluate((element) => element.classList.contains('is-saved')), true);
-  await page.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved');
+  await page.waitForFunction(() => document.querySelector('.brand')?.getAttribute('data-save-state') === 'saved');
   await page.waitForFunction(() => document.querySelector('.save-button')?.getAttribute('data-save-feedback') === 'idle', null, { timeout: 3000 });
   const beforeCleanSave = fs.readFileSync(todayPath, 'utf8');
   await saveButton.click();

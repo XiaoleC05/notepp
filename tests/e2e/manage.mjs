@@ -80,7 +80,7 @@ async function launch() {
   return { launched, first };
 }
 async function waitSaved(target) {
-  await target.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
+  await target.waitForFunction(() => document.querySelector('.brand')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
   await target.waitForTimeout(180);
 }
 async function listNotes(target) {

@@ -288,7 +288,6 @@ export default function App() {
   const [editorPhase, setEditorPhase] = useState<EditorPhase>('idle');
   const [booting, setBooting] = useState(true);
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
-  const [savedTick, setSavedTick] = useState(0);
   const [saveFeedback, setSaveFeedback] = useState<SaveFeedback>('idle');
   const [clearNotice, setClearNotice] = useState<ClearNotice | null>(null);
   const [overlay, setOverlay] = useState<'history' | 'settings' | null>(null);
@@ -421,7 +420,6 @@ export default function App() {
       if (disposed) return;
       if (ids.includes(draftRef.current.id)) {
         setSaveState('saved');
-        setSavedTick((value) => value + 1);
         if (savedTimerRef.current) window.clearTimeout(savedTimerRef.current);
         savedTimerRef.current = window.setTimeout(() => {
           setSaveState((state) => (state === 'saved' ? 'idle' : state));
@@ -1080,15 +1078,9 @@ export default function App() {
         onContextMenu={handleTopbarContext}
         {...topbarDrag}
       >
-        <div className="brand" aria-label="note++">
+        <div className="brand" aria-label="note++" data-save-state={saveState}>
           <LogoGlyph size={23} />
           <span className="brand-word">note++</span>
-          <span
-            key={savedTick}
-            className={`save-orb ${saveState}`}
-            aria-hidden="true"
-            data-save-state={saveState}
-          />
           <span className="sr-only" aria-live="polite">
             {saveState === 'saving' ? '正在保存' : saveState === 'saved' ? '已保存' : ''}
           </span>

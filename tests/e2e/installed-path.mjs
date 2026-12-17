@@ -35,7 +35,7 @@ const marker = `路径验证-${Date.now()}`;
 const testContent = `# ${marker}\n\n这条测试笔记写入配置目录，验证后删除。`;
 await page.locator('.cm-content').click();
 await page.keyboard.insertText(testContent);
-await page.waitForFunction(() => document.querySelector('.save-orb')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
+await page.waitForFunction(() => document.querySelector('.brand')?.getAttribute('data-save-state') === 'saved', null, { timeout: 8000 });
 await page.waitForTimeout(300);
 const summaries = await page.evaluate(() => window.notepp.notes.list());
 const created = summaries.find((item) => item.title === marker);
