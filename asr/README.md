@@ -75,7 +75,7 @@ await worker.close(); // 发送 shutdown，等待退出；超时会仅结束该�
   - `wav`：base64(RFC 4648) 的 RIFF/WAVE；16 kHz 单声道；支持 PCM 8/16/24/32-bit、IEEE float32。建议 PCM16 或 float32。
   - `f32le`：base64 的原始 little-endian float32 字节；必须带 `"sampleRate":16000,"channels":1`（缺省值即 16000/1）。
 - `language`：可选。省略时自动检测；可传 `"zh"` 等，但 Qwen3-ASR 强制语言时 `result.language` 返回 `null`（实测）。
-- 单次默认上限 120 s（`--max-audio-ms` 可调，且不超过模型会话上限）；超过返回 `AUDIO_TOO_LONG`，不截断。长时听写由父进程按静音切成有界段（建议 10–30 s）逐段调用；不要整场录音塞进一个请求。
+- 单次默认上限 120 s（`--max-audio-ms` 可调，且不超过模型会话上限）；超过返回 `AUDIO_TOO_LONG`，不截断。长时听写由父进程切成有界段逐段调用（应用内约 6 秒静默、用户停止或 120 秒上限才收段；停顿会保留在同一段里，不要按 0.5 秒静默切句）；不要把整场多小时录音塞进一个请求。
 
 输入采样率不是 16 kHz 或非单声道会被拒绝（`UNSUPPORTED_AUDIO`）；父进程负责 downmix 和重采样。非 16 kHz 音频请先用 WebAudio `OfflineAudioContext` / AudioWorklet 转成 16 kHz mono Float32。
 
@@ -125,7 +125,7 @@ Node 客户端 `AbortSignal` / `timeoutMs` 触发时会立即本地移除待决�
 
 运行时不需要网络：`worker.py` 与 `client.mjs` 不导入任何网络库；模型、绑定、DLL 全在 `vendor/asr/` 本地，worker 只把 `ROOT/vendor/asr/site-packages` 插入 `sys.path`。验收里用 `scripts/asr/offline_guard.py` 禁用 Python 的 `socket.connect` / `create_connection` / `getaddrinfo` 后仍成功转写 jfk。未做 OS 级防火墙抓包；CUDA 驱动与本地设备访问除外，没有任何 HTTP 请求。
 
-**应用内实现（已实测）：** Electron 主进程的 `VoiceController` 直接以 `spawn` 启动 `worker.py`，通过 JSON 行协议发送 16 kHz 单声道 float32 分段并接收最终/未定稿结果；它负责 VAD、取消过期 partial 与长时队列。应用显式传入 0.6B 模型并指定 `--backend cuda`；`AsrWorker` / `worker.py` 的 CLI 默认值仍是 1.7B。
+**应用内实现（已实测）：** Electron 主进程的 `VoiceController` 直接以 `spawn` 启动 `worker.py`，通过 JSON 行协议发送 16 kHz 单声道 float32 分段并接收最终/未定稿结果；它负责 VAD、取消过期 partial 与长时队列。正常说话中的停顿保留在同一段音频里，约 6 秒静默、用户停止或 120 秒上限才收段，让 Qwen3-ASR 按整句上下文给出标点；超过约 22 秒时预览请求间隔会自适应拉长。应用显式传入 0.6B 模型并指定 `--backend cuda`；`AsrWorker` / `worker.py` 的 CLI 默认值仍是 1.7B。
 
 **打包布局（已实测，Windows x64）：**
 
