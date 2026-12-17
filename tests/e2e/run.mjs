@@ -169,6 +169,87 @@ function assertEasedScroll(trace, minTravel) {
   };
 }
 
+async function recordLineMotion(targetPage, lineText, action, settleMs = 1000) {
+  await targetPage.evaluate((text) => {
+    window.__lineMotionTrace = [];
+    window.__sampleLineMotion = true;
+    const started = performance.now();
+    const sample = (now) => {
+      if (!window.__sampleLineMotion) return;
+      const lines = [...document.querySelectorAll('.cm-line')];
+      const line = lines.find((element) => element.textContent === text)
+        ?? lines.find((element) => (element.textContent ?? '').startsWith(text));
+      const scroller = document.querySelector('.cm-scroller');
+      const host = document.querySelector('.editor-host');
+      const content = document.querySelector('.cm-content');
+      const rect = line?.getBoundingClientRect();
+      window.__lineMotionTrace.push({
+        t: Math.round((now - started) * 10) / 10,
+        top: rect ? Math.round(rect.top * 100) / 100 : null,
+        st: Math.round(scroller.scrollTop * 100) / 100,
+        mode: host.dataset.scrollMode,
+        pt: parseFloat(getComputedStyle(content).paddingTop) || 0,
+      });
+      requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+  }, lineText);
+  await targetPage.waitForTimeout(30);
+  await action();
+  await targetPage.waitForTimeout(settleMs);
+  return targetPage.evaluate(() => {
+    window.__sampleLineMotion = false;
+    return window.__lineMotionTrace;
+  });
+}
+function assertVisualCaretHandoff(trace, minTravel, strictHandoff = true) {
+  const samples = trace.filter((point) => point.top !== null);
+  assert.ok(samples.length >= 10, `expected at least 10 visible-line samples, got ${samples.length}`);
+  const editIndex = samples.findIndex((point) => point.mode === 'editing');
+  assert.ok(editIndex > 0, 'visual transition must cross from browsing to editing');
+  const startTop = samples[0].top;
+  const endTop = samples.at(-1).top;
+  const travel = endTop - startTop;
+  const direction = Math.sign(travel);
+  assert.ok(Math.abs(travel) >= minTravel, `expected at least ${minTravel}px of visual travel, got ${travel}px`);
+  const before = samples[editIndex - 1];
+  const handoff = samples[editIndex];
+  const handoffJump = Math.abs(handoff.top - before.top);
+  assert.ok(handoff.pt > before.pt + 20, `editing handoff should add centered padding: ${before.pt}→${handoff.pt}px`);
+  const padDelta = handoff.pt - before.pt;
+  const scrollDelta = handoff.st - before.st;
+  if (strictHandoff) {
+    assert.ok(handoffJump <= 1, `visible text jumped ${handoffJump}px at the browsing→editing handoff (${before.top}→${handoff.top}); padding ${before.pt}→${handoff.pt}px`);
+    assert.ok(Math.abs(scrollDelta - padDelta) <= 1, `handoff must compensate scrollTop by the padding delta: scroll +${scrollDelta}px vs padding +${padDelta}px`);
+  } else {
+    // 直接在浏览态输入时，交接帧可能已包含第一个补间步；但绝不能朝远离目标的方向跳。
+    assert.ok((handoff.top - before.top) * direction >= -0.75, `visible text moved away from the caret lock at handoff: ${before.top}→${handoff.top} (target ${endTop})`);
+  }
+  let maxFrameStep = 0;
+  const intermediateTops = new Set();
+  for (let index = editIndex; index < samples.length; index += 1) {
+    const step = samples[index].top - samples[index - 1].top;
+    maxFrameStep = Math.max(maxFrameStep, Math.abs(step));
+    assert.ok(step * direction >= -0.02, `visual transition reversed at ${samples[index].t}ms`);
+    assert.ok((samples[index].top - endTop) * direction <= 0.02, `visual transition overshot at ${samples[index].t}ms`);
+    if (Math.abs(samples[index].top - startTop) > 0.05 && Math.abs(samples[index].top - endTop) > 0.05) {
+      intermediateTops.add(samples[index].top.toFixed(2));
+    }
+  }
+  assert.ok(intermediateTops.size >= 3, `visual transition should pass through intermediate frames, got ${intermediateTops.size}`);
+  assert.ok(maxFrameStep <= Math.max(8, Math.abs(travel) * 0.45), `largest visual frame step ${maxFrameStep}px is a jump for ${travel}px of travel`);
+  return {
+    startTop,
+    endTop,
+    travel,
+    handoffJump: Math.round(handoffJump * 100) / 100,
+    scrollCompensation: strictHandoff ? Math.round(scrollDelta * 100) / 100 : null,
+    maxFrameStep: Math.round(maxFrameStep * 100) / 100,
+    intermediateFrames: intermediateTops.size,
+    samples: samples.length,
+  };
+}
+
 const now = new Date();
 const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 21, 5, 0);
 const older = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2, 10, 30, 0);
@@ -472,18 +553,49 @@ try {
   // Clicking a visible lower-half line returns to centered typing; subsequent keyboard movement stays centered.
   const clickLine = visibleLines(editor).find((line) => line.text.length > 8 && line.top >= halfBoundary + 8 && line.bottom <= editor.scroller.bottom - 8);
   assert.ok(clickLine, 'a complete lower-half line is available to click');
-  await page.mouse.click(clickLine.left + 80, (clickLine.top + clickLine.bottom) / 2);
-  // 600 ms multi-click grace plus up to 220 ms of eased recentering.
-  await page.waitForTimeout(900);
+  // 600 ms multi-click grace plus up to 240 ms of eased recentering; sample the clicked line every frame.
+  const clickTrace = await recordLineMotion(page, clickLine.text, async () => {
+    await page.mouse.click(clickLine.left + 80, (clickLine.top + clickLine.bottom) / 2);
+  }, 1050);
   editor = await readEditorState(page);
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `clicked caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  const clickHandoff = assertVisualCaretHandoff(clickTrace, 16);
+  results.clickHandoff = { ...clickHandoff, finalCaretCenter: editor.caretCenter, midpoint };
   await page.keyboard.press('ArrowDown');
   await page.waitForTimeout(250);
   editor = await readEditorState(page);
   assert.equal(editor.mode, 'editing');
   assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `typing again caret center=${editor.caretCenter} midpoint=${midpoint}`);
-  check('clicking a reading line resumes typing with the caret locked to the midpoint', `caret=${editor.caretCenter}`);
+  check('clicking a reading line hands off without a visible jump, glides, and locks the caret to the midpoint', `handoffJump=${clickHandoff.handoffJump}px scrollCompensation=+${clickHandoff.scrollCompensation}px maxFrameStep=${clickHandoff.maxFrameStep}px travel=${clickHandoff.travel}px intermediateFrames=${clickHandoff.intermediateFrames} caret=${editor.caretCenter}`);
+
+  // Starting to type after wheel-browsing uses the same anchored handoff (no click, no 600 ms grace).
+  const caretLineText = await page.evaluate(() => {
+    const selection = window.getSelection();
+    const node = selection?.focusNode;
+    const element = node ? (node.nodeType === 1 ? node : node.parentElement) : null;
+    return element?.closest?.('.cm-line')?.textContent ?? null;
+  });
+  assert.ok(caretLineText && caretLineText.length > 8, 'the caret line is rendered after ArrowDown');
+  await page.keyboard.press('End');
+  await page.waitForTimeout(300);
+  await wheelEditor(page, 70);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'browsing');
+  const resumeTypingTrace = await recordLineMotion(page, caretLineText, async () => {
+    await page.keyboard.insertText('。');
+  }, 850);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `typed caret center=${editor.caretCenter} midpoint=${midpoint}`);
+  const resumeTypingHandoff = assertVisualCaretHandoff(resumeTypingTrace, 12, false);
+  results.resumeTypingHandoff = { ...resumeTypingHandoff, finalCaretCenter: editor.caretCenter, midpoint };
+  check('typing after wheel-browsing glides from the reading position into the caret lock without leaving the text behind', `handoffShift=${resumeTypingHandoff.handoffJump}px maxFrameStep=${resumeTypingHandoff.maxFrameStep}px travel=${resumeTypingHandoff.travel}px intermediateFrames=${resumeTypingHandoff.intermediateFrames} caret=${editor.caretCenter}`);
+  await page.keyboard.press('Backspace');
+  await page.waitForTimeout(350);
+  editor = await readEditorState(page);
+  assert.equal(editor.mode, 'editing');
+  assert.ok(Math.abs(editor.caretCenter - midpoint) <= 1.5, `centered after removing the probe character: ${editor.caretCenter}`);
 
   // Double-click selects a word in place; recentering waits until the multi-click gesture is over.
   await wheelEditor(page, 12000);

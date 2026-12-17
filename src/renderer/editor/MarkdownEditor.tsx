@@ -198,14 +198,27 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
         duration: number;
       } | null = null;
 
+      // 改居中留白会先改变内容坐标；同步补偿滚动，让当前阅读位置先保持不动，再交给补间滑向光标。
+      const applyPaddingAnchored = (view: EditorView, apply: () => void): void => {
+        const scroller = view.scrollDOM;
+        const scrollTop = scroller.scrollTop;
+        const before = parseFloat(getComputedStyle(view.contentDOM).paddingTop) || 0;
+        apply();
+        const after = parseFloat(getComputedStyle(view.contentDOM).paddingTop) || 0;
+        // 先记下改样式前的 scrollTop：去掉底部留白时浏览器会先把 scrollTop 夹到新上限。
+        if (Math.abs(after - before) > 0.01) scroller.scrollTop = Math.max(0, scrollTop + after - before);
+      };
+
       const syncCenterPadding = (view: EditorView): number => {
         const scroller = view.scrollDOM;
         const height = scroller.clientHeight;
         if (height <= 0) return 0;
         const windowCenter = window.innerHeight / 2 - scroller.getBoundingClientRect().top;
         const target = Math.min(height, Math.max(MIN_CENTER_INSET, windowCenter));
-        host.style.setProperty('--editor-pad-top', `${target}px`);
-        host.style.setProperty('--editor-pad-bottom', `${height - target}px`);
+        applyPaddingAnchored(view, () => {
+          host.style.setProperty('--editor-pad-top', `${target}px`);
+          host.style.setProperty('--editor-pad-bottom', `${height - target}px`);
+        });
         return target;
       };
 
@@ -317,16 +330,12 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
       const enterBrowsing = (view: EditorView): void => {
         cancelCaretScroll();
         if (mode === 'browsing') return;
-        const content = view.contentDOM;
-        const scroller = view.scrollDOM;
-        const before = parseFloat(getComputedStyle(content).paddingTop) || 0;
-        const scrollTop = scroller.scrollTop;
         mode = 'browsing';
         host.dataset.scrollMode = mode;
-        host.style.removeProperty('--editor-pad-top');
-        host.style.removeProperty('--editor-pad-bottom');
-        const after = parseFloat(getComputedStyle(content).paddingTop) || 0;
-        scroller.scrollTop = Math.max(0, scrollTop - before + after);
+        applyPaddingAnchored(view, () => {
+          host.style.removeProperty('--editor-pad-top');
+          host.style.removeProperty('--editor-pad-bottom');
+        });
       };
 
       const state = EditorState.create({
@@ -342,8 +351,10 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
           noteTheme,
           voiceGhostField,
           ...liveMarkdownExtensions,
-          // 编辑态居中由补间接管，阻止原生瞬时滚动。
-          EditorView.scrollHandler.of((targetView) => mode === 'editing' && targetView === viewRef.current),
+          // 编辑与键盘浏览的居中由补间接管，阻止原生瞬时滚动；仅拖选时放行原生滚动。
+          EditorView.scrollHandler.of(
+            (targetView) => targetView === viewRef.current && (mode === 'editing' || !pointerSelecting),
+          ),
           EditorView.updateListener.of((update) => {
             if (update.docChanged) onChangeRef.current(update.state.doc.toString());
             if (!update.docChanged && !update.selectionSet) return;
