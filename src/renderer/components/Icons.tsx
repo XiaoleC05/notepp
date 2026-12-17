@@ -66,6 +66,15 @@ export function PlusIcon({ size = 19, className }: IconProps) {
   );
 }
 
+export function EraserIcon({ size = 19, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">
+      <path d="M8.4 18.3 4.2 14.1a1.7 1.7 0 0 1 0-2.4l8.1-8.1a1.7 1.7 0 0 1 2.4 0l4.4 4.4a1.7 1.7 0 0 1 0 2.4l-6.5 7.9H8.4Z" />
+      <path d="m8.3 7.4 8.3 8.3M4.6 20.1h15" />
+    </svg>
+  );
+}
+
 export function MicIcon({ size = 19, className }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" {...strokeProps} className={className} aria-hidden="true">

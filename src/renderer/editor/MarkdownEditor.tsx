@@ -16,6 +16,7 @@ import {
 
 export interface MarkdownEditorHandle {
   insertDictation(raw: string): boolean;
+  replaceMarkdown(text: string): boolean;
   setGhost(text: string | null): void;
   clearGhost(): void;
   focus(): void;
@@ -134,6 +135,20 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, MarkdownEditorPro
             userEvent: 'input',
           });
           view.focus();
+          return true;
+        },
+        replaceMarkdown(text: string): boolean {
+          const view = viewRef.current;
+          if (!view) return false;
+          const current = view.state.doc.toString();
+          if (current !== text) {
+            view.dispatch({
+              changes: { from: 0, to: current.length, insert: text },
+              selection: { anchor: text.length },
+              effects: setVoiceGhost.of(null),
+              userEvent: 'input',
+            });
+          }
           return true;
         },
         setGhost(text: string | null): void {

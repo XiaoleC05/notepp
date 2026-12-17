@@ -26,6 +26,7 @@ import {
   CloseIcon,
   CopyIcon,
   EditIcon,
+  EraserIcon,
   ExportIcon,
   HistoryIcon,
   LogoGlyph,
@@ -55,6 +56,7 @@ interface HistoryGroup {
 type EditorPhase = 'idle' | 'leaving' | 'entering';
 type ExportFeedback = 'idle' | 'done' | 'error' | 'empty';
 type SaveFeedback = 'idle' | 'saving' | 'saved' | 'error';
+type ClearNotice = { kind: 'content' | 'title'; previous: string; noteId: string };
 
 const delay = (milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
@@ -288,6 +290,7 @@ export default function App() {
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [savedTick, setSavedTick] = useState(0);
   const [saveFeedback, setSaveFeedback] = useState<SaveFeedback>('idle');
+  const [clearNotice, setClearNotice] = useState<ClearNotice | null>(null);
   const [overlay, setOverlay] = useState<'history' | 'settings' | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [settings, setSettings] = useState<Settings>({ defaultExportFormat: 'md' });
@@ -553,6 +556,12 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [micActive]);
 
+  useEffect(() => {
+    if (!clearNotice) return;
+    const timer = window.setTimeout(() => setClearNotice(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [clearNotice]);
+
   const closePanels = useCallback((focusEditor = false) => {
     setOverlay(null);
     setExportMenuOpen(false);
@@ -585,6 +594,7 @@ export default function App() {
   const handleContentChange = useCallback((next: string) => {
     const previous = draftRef.current;
     if (previous.content === next) return;
+    setClearNotice((notice) => (notice?.kind === 'content' ? null : notice));
     const id = previous.id;
     // The old editor can emit one last change while a delete is awaiting disk/transition.
     if (deletingRef.current && deletingIdRef.current === id) return;
@@ -610,6 +620,7 @@ export default function App() {
   const handleTitleChange = useCallback((next: string) => {
     const previous = draftRef.current;
     if (previous.title === next) return;
+    setClearNotice((notice) => (notice?.kind === 'title' ? null : notice));
     const id = previous.id;
     if (deletingRef.current && deletingIdRef.current === id) return;
     draftRef.current = { ...previous, title: next };
@@ -626,6 +637,47 @@ export default function App() {
       notifyError(`保存标题失败：${errorMessage(error)}`);
     });
   }, [clearSaveFeedback, notifyError]);
+
+  const handleClearContent = useCallback(() => {
+    const current = draftRef.current;
+    if (current.content.length === 0) return;
+    const previous = current.content;
+    if (!editorRef.current?.replaceMarkdown('')) return;
+    editorRef.current.focus();
+    setClearNotice({ kind: 'content', previous, noteId: current.id });
+  }, []);
+
+  const handleClearTitle = useCallback(() => {
+    const current = draftRef.current;
+    if (current.title.length === 0) return;
+    const previous = current.title;
+    handleTitleChange('');
+    setClearNotice({ kind: 'title', previous, noteId: current.id });
+    requestAnimationFrame(() => {
+      const input = titleInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(0, 0);
+    });
+  }, [handleTitleChange]);
+
+  const handleUndoClear = useCallback(() => {
+    const notice = clearNotice;
+    if (!notice) return;
+    setClearNotice(null);
+    if (draftRef.current.id !== notice.noteId) return;
+    if (notice.kind === 'content') {
+      if (editorRef.current?.replaceMarkdown(notice.previous)) editorRef.current.focus();
+      return;
+    }
+    handleTitleChange(notice.previous);
+    requestAnimationFrame(() => {
+      const input = titleInputRef.current;
+      if (!input) return;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    });
+  }, [clearNotice, handleTitleChange]);
 
   useEffect(() => {
     if (booting) return;
@@ -644,6 +696,7 @@ export default function App() {
     transitioningRef.current = true;
     try {
       await window.notepp.notes.flush();
+      setClearNotice(null);
       setOverlay(null);
       setExportMenuOpen(false);
       setPendingDeleteId(null);
@@ -1137,6 +1190,18 @@ export default function App() {
                     spellCheck={false}
                     autoComplete="off"
                   />
+                  {draft.title.length > 0 && (
+                    <button
+                      type="button"
+                      className="title-clear"
+                      aria-label="清空标题"
+                      title="清空标题（保留正文）"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={handleClearTitle}
+                    >
+                      <EraserIcon size={16} />
+                    </button>
+                  )}
                 </div>
                 <MarkdownEditor
                   key={editorKey}
@@ -1201,6 +1266,16 @@ export default function App() {
           </div>
 
           <div className="dock-right">
+            <button
+              type="button"
+              className="bottom-button clear-content-button"
+              aria-label="清空正文"
+              title="清空正文（保留标题）"
+              disabled={draft.content.length === 0}
+              onClick={handleClearContent}
+            >
+              <EraserIcon />
+            </button>
             <button
               type="button"
               className={`bottom-button save-button is-${saveFeedback}`}
@@ -1422,6 +1497,26 @@ export default function App() {
             onClick={() => setErrorBanner(null)}
           >
             <CloseIcon size={13} />
+          </button>
+        </div>
+      )}
+      {clearNotice && (
+        <div
+          key={`${clearNotice.noteId}:${clearNotice.kind}`}
+          className="undo-toast"
+          role="status"
+        >
+          <span>{clearNotice.kind === 'content' ? '正文已清空' : '标题已清空'}</span>
+          <button type="button" className="undo-action" onClick={handleUndoClear}>
+            撤销
+          </button>
+          <button
+            type="button"
+            className="undo-dismiss"
+            aria-label="关闭提示"
+            onClick={() => setClearNotice(null)}
+          >
+            <CloseIcon size={12} />
           </button>
         </div>
       )}
