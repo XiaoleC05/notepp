@@ -74,10 +74,10 @@ const noteTheme = EditorView.theme(
       borderLeftWidth: '2px',
     },
     '.cm-selectionBackground': {
-      backgroundColor: '#DDE6FB !important',
+      backgroundColor: '#CFE5FF !important',
     },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
-      backgroundColor: '#DDE6FB !important',
+      backgroundColor: '#CFE5FF !important',
     },
     '.cm-placeholder': {
       color: 'var(--placeholder)',
@@ -86,7 +86,7 @@ const noteTheme = EditorView.theme(
     },
     '.cm-voice-ghost': {
       color: 'var(--ghost)',
-      borderBottom: '1px dotted #BDB7AB',
+      borderBottom: '1px dotted rgba(60, 60, 67, 0.28)',
       whiteSpace: 'pre-wrap',
     },
   },

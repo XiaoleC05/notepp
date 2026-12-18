@@ -360,7 +360,7 @@ function createMainWindow(): void {
     show: false,
     frame: false,
     transparent: false,
-    backgroundColor: '#F7F5F0',
+    backgroundColor: '#F5F5F7',
     hasShadow: true,
     thickFrame: true,
     resizable: !compact,
