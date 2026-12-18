@@ -308,7 +308,28 @@ try {
   );
   const buttons = await page.locator('.topbar button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
   assert.deepEqual(buttons, ['导出当前笔记', '历史笔记', '设置', '最小化窗口', '关闭窗口']);
-  check('default window 720×640 and top bar order');
+  const brandLogo = await page.evaluate(() => {
+    const svg = document.querySelector('.brand > svg');
+    if (!svg) return null;
+    return {
+      viewBox: svg.getAttribute('viewBox'),
+      roundedTile: [...svg.children].find((element) => element.tagName.toLowerCase() === 'rect')?.getAttribute('rx'),
+      hasBgGradient: [...svg.querySelectorAll('linearGradient')].some((gradient) => gradient.id.startsWith('logo-bg-')),
+      hasPaperGradient: [...svg.querySelectorAll('linearGradient')].some((gradient) => gradient.id.startsWith('logo-paper-')),
+      hasPlusMask: [...svg.querySelectorAll('mask path')].some((path) => path.getAttribute('d') === 'M31 28.5V42M24 35.5H38'),
+      oldGlyph: !!svg.querySelector('path[d^="M18.5 44"]'),
+      circleCount: svg.querySelectorAll('circle').length,
+    };
+  });
+  assert.ok(brandLogo, 'new brand logo must render');
+  assert.equal(brandLogo.viewBox, '0 0 64 64');
+  assert.equal(brandLogo.roundedTile, '18');
+  assert.equal(brandLogo.hasBgGradient, true, 'brand logo must use the blue gradient tile');
+  assert.equal(brandLogo.hasPaperGradient, true, 'brand logo must use the paper gradient');
+  assert.equal(brandLogo.hasPlusMask, true, 'the note sheet must carry the cut-out plus');
+  assert.equal(brandLogo.oldGlyph, false, 'the old n + dot glyph must be gone');
+  assert.equal(brandLogo.circleCount, 0, 'the floating blue dot must not return inside the logo');
+  check('default window 720×640 and top bar order', 'logo=blue note-plus');
   const brandState = await page.evaluate(() => {
     const brand = document.querySelector('.brand');
     return {
@@ -967,6 +988,13 @@ try {
   let compactBounds = await bounds(app);
   assert.deepEqual({ width: compactBounds.width, height: compactBounds.height }, { width: 224, height: 40 });
   assert.equal(await page.locator('.compact-bar').isVisible(), true);
+  const compactLogo = await page.evaluate(() => {
+    const ids = [...document.querySelectorAll('.brand > svg [id], .compact-bar > svg [id]')].map((element) => element.id);
+    return { count: document.querySelectorAll('.compact-bar > svg').length, total: ids.length, unique: new Set(ids).size === ids.length };
+  });
+  assert.equal(compactLogo.count, 1, 'compact bar shows the brand logo');
+  assert.equal(compactLogo.total, 6, 'both inline logos keep their three unique SVG defs ids');
+  assert.equal(compactLogo.unique, true, 'header and compact bar SVG ids must not collide');
   await page.screenshot({ path: path.join(uiDir, 'compact-bar.png') });
   await page.locator('.compact-bar').click();
   await page.waitForTimeout(560);
