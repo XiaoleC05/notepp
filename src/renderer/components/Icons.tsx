@@ -1,28 +1,13 @@
-import { useId } from 'react';
-
 interface IconProps {
   size?: number;
   className?: string;
 }
 
 export function LogoGlyph({ size = 22, className }: IconProps) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
-  const cutId = `logo-cut-${uid}`;
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true" focusable="false">
-      <defs>
-        <mask id={cutId}>
-          <rect width="64" height="64" fill="white" />
-          <path d="M31 28.5V42M24 35.5H38" fill="none" stroke="black" strokeWidth="5.2" strokeLinecap="round" />
-        </mask>
-      </defs>
-      <rect x="2" y="2" width="60" height="60" rx="18" fill="#141414" />
-      <path
-        d="M21.5 13H39L48.5 22.5V45a6.5 6.5 0 0 1-6.5 6.5H21.5A6.5 6.5 0 0 1 15 45V19.5A6.5 6.5 0 0 1 21.5 13Z"
-        fill="#F7F7F7"
-        mask={`url(#${cutId})`}
-      />
-      <path d="M39 13L48.5 22.5H43A4 4 0 0 1 39 18.5Z" fill="#C7C7C7" />
+      <rect x="2" y="2" width="60" height="60" rx="14" fill="#111111" />
+      <path d="M32 19V45M19 32H45" fill="none" stroke="#FFFFFF" strokeWidth="6" strokeLinecap="round" />
     </svg>
   );
 }

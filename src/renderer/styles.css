@@ -1361,6 +1361,509 @@ button:focus-visible,
   }
 }
 
+/* ===== True minimalism: subtract layers, not just color ===== */
+
+:root {
+  --paper: #ffffff;
+  --paper-elevated: #ffffff;
+  --paper-soft: #ffffff;
+  --paper-hover: rgba(0, 0, 0, 0.045);
+  --ink: #111111;
+  --ink-soft: #1c1c1c;
+  --muted: #737373;
+  --faint: #a3a3a3;
+  --line: rgba(0, 0, 0, 0.08);
+  --line-strong: rgba(0, 0, 0, 0.14);
+  --separator: rgba(0, 0, 0, 0.07);
+  --accent: #111111;
+  --accent-deep: #000000;
+  --accent-soft: rgba(0, 0, 0, 0.055);
+  --danger: #111111;
+  --placeholder: #a3a3a3;
+  --ghost: #9a9a9a;
+  --material: #ffffff;
+  --material-strong: #ffffff;
+  --fill-quaternary: rgba(0, 0, 0, 0.04);
+  --fill-tertiary: rgba(0, 0, 0, 0.065);
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+  --blur-material: none;
+  --blur-thin: none;
+  --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.08);
+  --shadow-dock: none;
+}
+
+html,
+body,
+#root,
+.app-shell {
+  background: #ffffff;
+}
+
+.app-shell {
+  border-color: #e8e8e8;
+  box-shadow: none;
+}
+
+.topbar {
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom-color: #ededed;
+  box-shadow: none;
+}
+
+.brand-word {
+  color: #111111;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.icon-button {
+  border-radius: 6px;
+  color: #8a8a8a;
+}
+
+.icon-button:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.icon-button.is-active {
+  background: rgba(0, 0, 0, 0.05);
+  color: #111111;
+}
+
+.topbar-divider {
+  height: 16px;
+  margin: 0 5px;
+  background: #ebebeb;
+}
+
+.window-button {
+  border-radius: 6px;
+  color: #8a8a8a;
+}
+
+.window-close-button:hover {
+  background: #111111;
+  color: #ffffff;
+}
+
+.window-close-button:active {
+  background: #000000;
+}
+
+.button-spinner {
+  border-color: rgba(0, 0, 0, 0.14);
+  border-top-color: #111111;
+}
+
+.title-row::after {
+  display: none;
+}
+
+.title-input {
+  font-size: 26px;
+  font-weight: 650;
+  letter-spacing: -0.032em;
+}
+
+.title-input::placeholder {
+  color: #a3a3a3;
+  font-weight: 550;
+  letter-spacing: -0.025em;
+}
+
+.title-clear {
+  border-radius: 6px;
+  color: #a3a3a3;
+}
+
+.title-clear:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.cm-line.cm-md-h1 {
+  font-weight: 650;
+}
+
+.cm-line.cm-md-h2 {
+  font-weight: 640;
+}
+
+.cm-line.cm-md-h3,
+.cm-line.cm-md-h4,
+.cm-line.cm-md-h5,
+.cm-line.cm-md-h6 {
+  font-weight: 620;
+}
+
+.cm-line.cm-md-quote {
+  border-left-color: #111111;
+  color: #5a5a5a;
+}
+
+.cm-line.cm-md-code-line {
+  border-radius: 4px;
+  background: #f6f6f6;
+}
+
+.bottom-dock {
+  right: 18px;
+  bottom: 14px;
+  left: 18px;
+}
+
+.dock-left,
+.dock-right {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.bottom-button {
+  border-radius: 6px;
+  color: #8a8a8a;
+}
+
+.bottom-button:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.bottom-button:active:not(:disabled) {
+  transform: none;
+}
+
+.save-button:not(:disabled) {
+  color: #111111;
+}
+
+.save-button:not(:disabled):hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.copy-button.is-copied,
+.save-button.is-saved {
+  background: transparent;
+  color: #111111;
+  animation: none;
+}
+
+.save-button.is-error {
+  background: transparent;
+  color: #111111;
+}
+
+.clear-content-button:hover:not(:disabled) {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.mic-control.recording,
+.mic-control.finishing {
+  height: 32px;
+  padding: 0 10px 0 9px;
+  border-radius: 6px;
+}
+
+.mic-control.recording:hover {
+  background: #000000;
+}
+
+.mic-control.finishing {
+  background: #3a3a3a;
+}
+
+.mic-time {
+  font-size: 10.5px;
+  letter-spacing: 0;
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.history-drawer {
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid #e8e8e8;
+  border-radius: 0;
+  box-shadow: none;
+  clip-path: inset(0 0 100% 0);
+  transform: translateY(-4px);
+  transition:
+    clip-path 180ms ease,
+    transform 180ms ease,
+    visibility 0s linear 180ms;
+}
+
+.history-drawer.open {
+  clip-path: inset(0);
+  transform: translateY(0);
+  transition:
+    clip-path 180ms ease,
+    transform 180ms ease,
+    visibility 0s linear 0s;
+}
+
+.history-inner {
+  padding: 6px 18px 12px;
+}
+
+.search-row {
+  gap: 7px;
+  height: 36px;
+  padding: 0 2px;
+  border: 0;
+  border-bottom: 1px solid #e8e8e8;
+  border-radius: 0;
+  background: transparent;
+}
+
+.search-clear {
+  border-radius: 4px;
+}
+
+.search-clear:hover {
+  background: rgba(0, 0, 0, 0.045);
+  color: #111111;
+}
+
+.history-scroll {
+  padding-top: 6px;
+  scrollbar-color: rgba(0, 0, 0, 0.18) transparent;
+}
+
+.history-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.day-label {
+  color: #8a8a8a;
+  font-weight: 500;
+}
+
+.note-entry {
+  margin-bottom: 0;
+  border-radius: 0;
+  transition: background 120ms ease;
+}
+
+.note-entry:hover {
+  background: #fafafa;
+}
+
+.note-entry.is-current {
+  background: transparent;
+}
+
+.note-entry.is-current::before {
+  display: block;
+  content: '';
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  left: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: #111111;
+}
+
+.note-row {
+  padding: 8px 4px 8px 12px;
+  border-bottom: 1px solid #f1f1f1;
+  border-radius: 0;
+}
+
+.note-row-title {
+  font-weight: 550;
+  letter-spacing: -0.005em;
+}
+
+.note-row-dates {
+  font-size: 10.5px;
+}
+
+.note-action {
+  border-radius: 4px;
+}
+
+.note-action:hover {
+  background: #f2f2f2;
+}
+
+.note-confirm-delete,
+.note-cancel-delete {
+  border-radius: 4px;
+  font-weight: 500;
+}
+
+.note-confirm-delete:hover:not(:disabled) {
+  background: #000000;
+}
+
+.note-cancel-delete {
+  background: #f2f2f2;
+}
+
+.note-cancel-delete:hover:not(:disabled) {
+  background: #e8e8e8;
+}
+
+.floating-panel {
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 1px solid #e2e2e2;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.08);
+  animation: panel-enter 140ms ease both;
+}
+
+.floating-eyebrow {
+  margin-bottom: 6px;
+  color: #8a8a8a;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.floating-note {
+  color: #8a8a8a;
+  font-size: 11px;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.format-segments {
+  gap: 0;
+  padding: 0;
+  border-bottom: 1px solid #ececec;
+  border-radius: 0;
+  background: transparent;
+}
+
+.format-segment {
+  height: 32px;
+  border-radius: 0;
+  color: #8a8a8a;
+  font-weight: 500;
+}
+
+.format-segment:hover {
+  color: #111111;
+}
+
+.format-segment.is-selected {
+  background: transparent;
+  color: #111111;
+  box-shadow: inset 0 -2px 0 #111111;
+}
+
+.export-menu .floating-note {
+  border-top-color: #ededed;
+}
+
+.format-row {
+  height: 32px;
+  border-radius: 4px;
+}
+
+.format-row:hover {
+  background: #f5f5f5;
+}
+
+.format-extension {
+  color: #8a8a8a;
+  font-weight: 500;
+}
+
+.format-name {
+  color: #111111;
+  font-size: 12px;
+}
+
+.format-default-flag {
+  color: #111111;
+  font-weight: 500;
+}
+
+.error-pill {
+  border: 0;
+  border-radius: 6px;
+  background: #111111;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  animation: panel-enter 140ms ease both;
+}
+
+.error-dismiss {
+  border-radius: 4px;
+}
+
+.undo-toast {
+  padding: 6px 8px 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #111111;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  animation: toast-rise 140ms ease both;
+}
+
+.undo-action {
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffffff;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.undo-action:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.undo-dismiss {
+  border-radius: 4px;
+}
+
+.compact-root {
+  background: #ffffff;
+}
+
+.compact-bar {
+  border: 1px solid #dadada;
+  border-radius: 6px;
+  background: #ffffff;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.compact-bar:hover {
+  background: #fafafa;
+}
+
+.compact-title {
+  font-size: 12px;
+  font-weight: 500;
+}
+
 @media (max-width: 520px) {
   .history-inner {
     padding-right: 12px;

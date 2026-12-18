@@ -317,25 +317,27 @@ try {
       viewBox: svg.getAttribute('viewBox'),
       roundedTile: directRect?.getAttribute('rx'),
       tileFill: directRect?.getAttribute('fill'),
+      pathCount: paths.length,
+      defsCount: svg.querySelectorAll('defs, mask, clipPath').length,
       gradientCount: svg.querySelectorAll('linearGradient, radialGradient').length,
-      sheetFill: paths.find((path) => (path.getAttribute('d') || '').startsWith('M21.5 13'))?.getAttribute('fill'),
-      foldFill: paths.find((path) => (path.getAttribute('d') || '').startsWith('M39 13'))?.getAttribute('fill'),
-      hasPlusMask: [...svg.querySelectorAll('mask path')].some((path) => path.getAttribute('d') === 'M31 28.5V42M24 35.5H38'),
+      plusStroke: paths.find((path) => path.getAttribute('d') === 'M32 19V45M19 32H45')?.getAttribute('stroke'),
+      plusStrokeWidth: paths.find((path) => path.getAttribute('d') === 'M32 19V45M19 32H45')?.getAttribute('stroke-width'),
       oldGlyph: !!svg.querySelector('path[d^="M18.5 44"]'),
       circleCount: svg.querySelectorAll('circle').length,
     };
   });
   assert.ok(brandLogo, 'new brand logo must render');
   assert.equal(brandLogo.viewBox, '0 0 64 64');
-  assert.equal(brandLogo.roundedTile, '18');
-  assert.equal(brandLogo.tileFill, '#141414', 'brand logo tile must be solid black');
+  assert.equal(brandLogo.roundedTile, '14');
+  assert.equal(brandLogo.tileFill, '#111111', 'brand logo tile must be solid black');
+  assert.equal(brandLogo.pathCount, 1, 'brand logo must be one tile plus one plus stroke');
+  assert.equal(brandLogo.defsCount, 0, 'minimal logo must be defs-free');
   assert.equal(brandLogo.gradientCount, 0, 'monochrome logo must not use gradients');
-  assert.equal(brandLogo.sheetFill, '#F7F7F7', 'note sheet must be near-white');
-  assert.equal(brandLogo.foldFill, '#C7C7C7', 'fold must be neutral gray');
-  assert.equal(brandLogo.hasPlusMask, true, 'the note sheet must carry the cut-out plus');
+  assert.equal(brandLogo.plusStroke, '#FFFFFF', 'the plus must be white');
+  assert.equal(brandLogo.plusStrokeWidth, '6', 'the plus stroke must stay 6 units');
   assert.equal(brandLogo.oldGlyph, false, 'the old n + dot glyph must be gone');
   assert.equal(brandLogo.circleCount, 0, 'the floating blue dot must not return inside the logo');
-  check('default window 720×640 and top bar order', 'logo=monochrome note-plus');
+  check('default window 720×640 and top bar order', 'logo=black tile white plus');
   const brandState = await page.evaluate(() => {
     const brand = document.querySelector('.brand');
     return {
@@ -996,10 +998,16 @@ try {
   assert.equal(await page.locator('.compact-bar').isVisible(), true);
   const compactLogo = await page.evaluate(() => {
     const ids = [...document.querySelectorAll('.brand > svg [id], .compact-bar > svg [id]')].map((element) => element.id);
-    return { count: document.querySelectorAll('.compact-bar > svg').length, total: ids.length, unique: new Set(ids).size === ids.length };
+    return {
+      count: document.querySelectorAll('.compact-bar > svg').length,
+      total: ids.length,
+      unique: new Set(ids).size === ids.length,
+      defs: document.querySelectorAll('.brand > svg defs, .compact-bar > svg defs').length,
+    };
   });
   assert.equal(compactLogo.count, 1, 'compact bar shows the brand logo');
-  assert.equal(compactLogo.total, 6, 'both inline logos keep their three unique SVG defs ids');
+  assert.equal(compactLogo.total, 0, 'minimal logo is defs-free and needs no SVG ids');
+  assert.equal(compactLogo.defs, 0, 'neither logo should bring back SVG defs');
   assert.equal(compactLogo.unique, true, 'header and compact bar SVG ids must not collide');
   await page.screenshot({ path: path.join(uiDir, 'compact-bar.png') });
   await page.locator('.compact-bar').click();
