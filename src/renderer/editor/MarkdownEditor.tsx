@@ -50,8 +50,9 @@ const noteTheme = EditorView.theme(
     '&.cm-focused': { outline: 'none' },
     '.cm-scroller': {
       fontFamily: 'var(--font-body)',
-      fontSize: '18.5px',
-      lineHeight: '1.78',
+      fontSize: '17px',
+      lineHeight: '1.62',
+      letterSpacing: '-0.374px',
       overflowY: 'auto',
       overflowX: 'hidden',
       scrollbarWidth: 'none',
@@ -74,10 +75,10 @@ const noteTheme = EditorView.theme(
       borderLeftWidth: '2px',
     },
     '.cm-selectionBackground': {
-      backgroundColor: '#DADADA !important',
+      backgroundColor: 'rgba(0, 102, 204, 0.16) !important',
     },
     '&.cm-focused > .cm-scroller > .cm-selectionLayer .cm-selectionBackground': {
-      backgroundColor: '#DADADA !important',
+      backgroundColor: 'rgba(0, 102, 204, 0.16) !important',
     },
     '.cm-placeholder': {
       color: 'var(--placeholder)',
@@ -86,7 +87,7 @@ const noteTheme = EditorView.theme(
     },
     '.cm-voice-ghost': {
       color: 'var(--ghost)',
-      borderBottom: '1px dotted rgba(0, 0, 0, 0.28)',
+      borderBottom: '1px dotted #7a7a7a',
       whiteSpace: 'pre-wrap',
     },
   },

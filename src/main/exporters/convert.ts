@@ -257,43 +257,43 @@ export function markdownToSafeHtml(markdown: string): string {
 
 const PRINT_CSS = `
   * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; background: #ffffff; color: #1a1a1a; }
+  html, body { margin: 0; padding: 0; background: #ffffff; color: #1d1d1f; }
   body {
-    font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+    font-family: "SF Pro Text", system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
     font-size: 10.8pt;
     line-height: 1.72;
     -webkit-font-smoothing: antialiased;
   }
   .doc { max-width: 100%; }
   .doc-header { margin-bottom: 26px; padding-bottom: 18px; border-bottom: 1px solid #e0e0e0; }
-  .doc-kicker { margin: 0 0 7px; color: #1a1a1a; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; }
-  .doc-title { margin: 0 0 12px; color: #1a1a1a; font-size: 23pt; line-height: 1.26; font-weight: 680; letter-spacing: -0.02em; overflow-wrap: anywhere; }
-  .doc-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #6b6b6b; font-size: 8.8pt; }
-  main h1 { margin: 22px 0 10px; font-size: 18pt; line-height: 1.35; font-weight: 680; letter-spacing: -0.015em; break-after: avoid; }
-  main h2 { margin: 20px 0 8px; font-size: 14.5pt; line-height: 1.4; font-weight: 660; break-after: avoid; }
-  main h3 { margin: 17px 0 7px; font-size: 12.2pt; line-height: 1.45; font-weight: 660; break-after: avoid; }
-  main h4, main h5, main h6 { margin: 14px 0 6px; font-size: 11pt; font-weight: 680; break-after: avoid; }
+  .doc-kicker { margin: 0 0 7px; color: #0066cc; font-size: 8.5pt; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+  .doc-title { margin: 0 0 12px; color: #1d1d1f; font-size: 23pt; line-height: 1.26; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  .doc-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #7a7a7a; font-size: 8.8pt; }
+  main h1 { margin: 22px 0 10px; font-size: 18pt; line-height: 1.35; font-weight: 600; letter-spacing: -0.015em; break-after: avoid; }
+  main h2 { margin: 20px 0 8px; font-size: 14.5pt; line-height: 1.4; font-weight: 600; break-after: avoid; }
+  main h3 { margin: 17px 0 7px; font-size: 12.2pt; line-height: 1.45; font-weight: 600; break-after: avoid; }
+  main h4, main h5, main h6 { margin: 14px 0 6px; font-size: 11pt; font-weight: 600; break-after: avoid; }
   main p { margin: 0 0 11px; orphans: 3; widows: 3; }
-  main strong { font-weight: 680; }
-  main a { color: #1a1a1a; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
-  main code { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 9pt; color: #3a3a3a; background: #f2f2f2; border-radius: 4px; padding: 1px 4px; }
-  main pre { margin: 13px 0; padding: 13px 15px; border-radius: 8px; background: #f7f7f7; border: 1px solid #e5e5e5; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
-  main pre code { color: #1a1a1a; background: transparent; padding: 0; font-size: 8.8pt; line-height: 1.6; }
-  main blockquote { margin: 13px 0; padding: 2px 0 2px 15px; border-left: 3px solid #1a1a1a; color: #4a4a4a; }
+  main strong { font-weight: 600; }
+  main a { color: #0066cc; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+  main code { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 9pt; color: #1d1d1f; background: #f5f5f7; border-radius: 4px; padding: 1px 4px; }
+  main pre { margin: 13px 0; padding: 13px 15px; border-radius: 8px; background: #f5f5f7; border: 1px solid #e0e0e0; white-space: pre-wrap; overflow-wrap: anywhere; break-inside: avoid; }
+  main pre code { color: #1d1d1f; background: transparent; padding: 0; font-size: 8.8pt; line-height: 1.6; }
+  main blockquote { margin: 13px 0; padding: 2px 0 2px 15px; border-left: 3px solid #0066cc; color: #333333; }
   main blockquote p { margin-bottom: 7px; }
   main ul, main ol { margin: 8px 0 13px; padding-left: 23px; }
   main li { margin: 3px 0; }
   main li > p { margin-bottom: 6px; }
   main .task-item { list-style: none; margin-left: -20px; }
-  main .task-mark { display: inline-block; width: 17px; color: #1a1a1a; font-weight: 700; }
+  main .task-mark { display: inline-block; width: 17px; color: #0066cc; font-weight: 600; }
   main hr { border: 0; border-top: 1px solid #e0e0e0; margin: 20px 0; }
   main table { width: 100%; border-collapse: collapse; margin: 12px 0 16px; font-size: 9.4pt; break-inside: auto; }
   main thead { display: table-header-group; }
   main tr { break-inside: avoid; }
-  main th, main td { border: 1px solid #d9d9d9; padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
-  main th { background: #f2f2f2; font-weight: 650; }
-  .image-alt { color: #6b6b6b; font-style: italic; }
-  .empty { color: #8a8a8a; font-style: italic; }
+  main th, main td { border: 1px solid #e0e0e0; padding: 6px 8px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+  main th { background: #f5f5f7; font-weight: 600; }
+  .image-alt { color: #7a7a7a; font-style: italic; }
+  .empty { color: #7a7a7a; font-style: italic; }
 `;
 
 export function buildPrintableHtml(note: Note): string {
@@ -323,7 +323,7 @@ export function buildPrintableHtml(note: Note): string {
 }
 
 export function buildPdfFooterTemplate(note: Note): string {
-  return `<div style="width:100%;padding:0 18mm;font-family:'Microsoft YaHei','Segoe UI',sans-serif;font-size:7.5pt;color:#8a8a8a;display:flex;justify-content:space-between;align-items:center;">
+  return `<div style="width:100%;padding:0 18mm;font-family:'Microsoft YaHei','Segoe UI',sans-serif;font-size:7.5pt;color:#7a7a7a;display:flex;justify-content:space-between;align-items:center;">
     <span>创建于 ${escapeHtml(formatMinute(note.createdAt))} · 最后修改于 ${escapeHtml(formatMinute(note.updatedAt))}</span>
     <span><span class="pageNumber"></span> / <span class="totalPages"></span></span>
   </div>`;

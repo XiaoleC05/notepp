@@ -63,14 +63,14 @@ export const voiceGhostField = StateField.define<VoiceGhost | null>({
 });
 
 export const noteHighlightStyle = HighlightStyle.define([
-  { tag: tags.strong, fontWeight: '700', color: '#1a1a1a' },
+  { tag: tags.strong, fontWeight: '600', color: '#1d1d1f' },
   { tag: tags.emphasis, fontStyle: 'italic' },
-  { tag: tags.strikethrough, textDecoration: 'line-through', color: '#8a8a8a' },
-  { tag: tags.monospace, fontFamily: 'var(--font-mono)', color: '#3a3a3a' },
-  { tag: tags.link, color: '#1a1a1a', textDecoration: 'underline', textUnderlineOffset: '3px' },
-  { tag: [tags.url, tags.meta, tags.processingInstruction], color: '#8a8a8a' },
-  { tag: tags.contentSeparator, color: '#c7c7c7' },
-  { tag: tags.quote, color: '#515151' },
+  { tag: tags.strikethrough, textDecoration: 'line-through', color: '#7a7a7a' },
+  { tag: tags.monospace, fontFamily: 'var(--font-mono)', color: '#333333' },
+  { tag: tags.link, color: '#0066cc', textDecoration: 'underline', textUnderlineOffset: '3px' },
+  { tag: [tags.url, tags.meta, tags.processingInstruction], color: '#7a7a7a' },
+  { tag: tags.contentSeparator, color: '#e0e0e0' },
+  { tag: tags.quote, color: '#333333' },
 ]);
 
 const hiddenTreeNodes = new Set([
