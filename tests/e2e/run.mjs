@@ -311,11 +311,15 @@ try {
   const brandLogo = await page.evaluate(() => {
     const svg = document.querySelector('.brand > svg');
     if (!svg) return null;
+    const directRect = [...svg.children].find((element) => element.tagName.toLowerCase() === 'rect');
+    const paths = [...svg.querySelectorAll('path')];
     return {
       viewBox: svg.getAttribute('viewBox'),
-      roundedTile: [...svg.children].find((element) => element.tagName.toLowerCase() === 'rect')?.getAttribute('rx'),
-      hasBgGradient: [...svg.querySelectorAll('linearGradient')].some((gradient) => gradient.id.startsWith('logo-bg-')),
-      hasPaperGradient: [...svg.querySelectorAll('linearGradient')].some((gradient) => gradient.id.startsWith('logo-paper-')),
+      roundedTile: directRect?.getAttribute('rx'),
+      tileFill: directRect?.getAttribute('fill'),
+      gradientCount: svg.querySelectorAll('linearGradient, radialGradient').length,
+      sheetFill: paths.find((path) => (path.getAttribute('d') || '').startsWith('M21.5 13'))?.getAttribute('fill'),
+      foldFill: paths.find((path) => (path.getAttribute('d') || '').startsWith('M39 13'))?.getAttribute('fill'),
       hasPlusMask: [...svg.querySelectorAll('mask path')].some((path) => path.getAttribute('d') === 'M31 28.5V42M24 35.5H38'),
       oldGlyph: !!svg.querySelector('path[d^="M18.5 44"]'),
       circleCount: svg.querySelectorAll('circle').length,
@@ -324,12 +328,14 @@ try {
   assert.ok(brandLogo, 'new brand logo must render');
   assert.equal(brandLogo.viewBox, '0 0 64 64');
   assert.equal(brandLogo.roundedTile, '18');
-  assert.equal(brandLogo.hasBgGradient, true, 'brand logo must use the blue gradient tile');
-  assert.equal(brandLogo.hasPaperGradient, true, 'brand logo must use the paper gradient');
+  assert.equal(brandLogo.tileFill, '#141414', 'brand logo tile must be solid black');
+  assert.equal(brandLogo.gradientCount, 0, 'monochrome logo must not use gradients');
+  assert.equal(brandLogo.sheetFill, '#F7F7F7', 'note sheet must be near-white');
+  assert.equal(brandLogo.foldFill, '#C7C7C7', 'fold must be neutral gray');
   assert.equal(brandLogo.hasPlusMask, true, 'the note sheet must carry the cut-out plus');
   assert.equal(brandLogo.oldGlyph, false, 'the old n + dot glyph must be gone');
   assert.equal(brandLogo.circleCount, 0, 'the floating blue dot must not return inside the logo');
-  check('default window 720×640 and top bar order', 'logo=blue note-plus');
+  check('default window 720×640 and top bar order', 'logo=monochrome note-plus');
   const brandState = await page.evaluate(() => {
     const brand = document.querySelector('.brand');
     return {

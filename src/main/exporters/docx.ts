@@ -266,7 +266,7 @@ function renderBlocks(tokens: AnyToken[], context: 'normal' | 'quote' = 'normal'
                 : undefined,
             shading:
               context === 'quote'
-                ? { type: ShadingType.CLEAR, fill: 'F7F5F0', color: 'auto' }
+                ? { type: ShadingType.CLEAR, fill: 'F5F5F5', color: 'auto' }
                 : undefined,
             children: inlineRuns(token.tokens, { size: 21 }, token.text ?? ''),
           }),

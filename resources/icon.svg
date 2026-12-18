@@ -1,22 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
   <defs>
-    <linearGradient id="logo-bg" x1="8" y1="4" x2="56" y2="60" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#4A8CFF"/>
-      <stop offset="0.52" stop-color="#2B63F4"/>
-      <stop offset="1" stop-color="#193FC4"/>
-    </linearGradient>
-    <linearGradient id="logo-paper" x1="20" y1="12" x2="44" y2="52" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#E7EFFF"/>
-    </linearGradient>
     <mask id="logo-cut">
       <rect width="64" height="64" fill="white"/>
       <path d="M31 28.5V42M24 35.5H38" fill="none" stroke="black" stroke-width="5.2" stroke-linecap="round"/>
     </mask>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="18" fill="url(#logo-bg)"/>
-  <rect x="2.8" y="2.8" width="58.4" height="58.4" rx="17.2" fill="none" stroke="white" stroke-opacity="0.16" stroke-width="1.2"/>
-  <path d="M21.5 15H39L48.5 24.5V47a6.5 6.5 0 0 1-6.5 6.5H21.5A6.5 6.5 0 0 1 15 47V21.5A6.5 6.5 0 0 1 21.5 15Z" fill="#1435A8" opacity="0.28" transform="translate(0 1.4)"/>
-  <path d="M21.5 13H39L48.5 22.5V45a6.5 6.5 0 0 1-6.5 6.5H21.5A6.5 6.5 0 0 1 15 45V19.5A6.5 6.5 0 0 1 21.5 13Z" fill="url(#logo-paper)" mask="url(#logo-cut)"/>
-  <path d="M39 13L48.5 22.5H43A4 4 0 0 1 39 18.5Z" fill="#C4D9FF"/>
+  <rect x="2" y="2" width="60" height="60" rx="18" fill="#141414"/>
+  <path d="M21.5 13H39L48.5 22.5V45a6.5 6.5 0 0 1-6.5 6.5H21.5A6.5 6.5 0 0 1 15 45V19.5A6.5 6.5 0 0 1 21.5 13Z" fill="#F7F7F7" mask="url(#logo-cut)"/>
+  <path d="M39 13L48.5 22.5H43A4 4 0 0 1 39 18.5Z" fill="#C7C7C7"/>
 </svg>
